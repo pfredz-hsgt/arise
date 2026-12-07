@@ -31,8 +31,10 @@ export const useCartPage = () => {
 
     // PhIS Automation State
     const [isTerminalVisible, setIsTerminalVisible] = useState(false);
+    const [isPhisRunning, setIsPhisRunning] = useState(false);
     const [terminalLogs, setTerminalLogs] = useState([]);
     const [successIndentNo, setSuccessIndentNo] = useState(null);
+    const [phisAuthError, setPhisAuthError] = useState(null);
     const [skippedItems, setSkippedItems] = useState([]);
     const [activeSessionId, setActiveSessionId] = useState(null);
     const abortControllerRef = useRef(null);
@@ -177,9 +179,9 @@ export const useCartPage = () => {
 
     const handlePhisIndentClick = (session) => {
         Modal.confirm({
-            title: 'Confirm PhIS Indent',
+            title: 'Confirm?',
             icon: React.createElement(ExclamationCircleOutlined),
-            content: 'Are you sure you want to proceed with this PhIS Indent?',
+            content: 'Are you sure you want to proceed?',
             okText: 'Yes, Proceed',
             cancelText: 'Cancel',
             centered: true,
@@ -200,6 +202,9 @@ export const useCartPage = () => {
         }
 
         setIsTerminalVisible(true);
+        setIsPhisRunning(true);
+        setPhisAuthError(null);
+        setSuccessIndentNo(null);
         setTerminalLogs(['Connecting to backend...']);
         setSkippedItems([]);
         setActiveSessionId(session.id);
@@ -242,32 +247,53 @@ export const useCartPage = () => {
 
             const reader = response.body.getReader();
             const decoder = new TextDecoder('utf-8');
+            let buffer = '';
+
+            const processLines = (lines) => {
+                const displayLines = lines.filter(
+                    l => !l.startsWith('JSON_SKIPPED_ITEMS:') && l !== 'PHIS_INVALID_CREDENTIALS'
+                );
+                if (displayLines.length > 0) {
+                    setTerminalLogs(prev => [...prev, ...displayLines]);
+                }
+
+                for (const line of lines) {
+                    if (line.startsWith('The PhIS Indent Number is: ')) {
+                        const indentNo = line.replace('The PhIS Indent Number is: ', '').trim();
+                        setSuccessIndentNo(indentNo);
+                    } else if (line.startsWith('JSON_SKIPPED_ITEMS:')) {
+                        try {
+                            const jsonStr = line.replace('JSON_SKIPPED_ITEMS:', '').trim();
+                            setSkippedItems(JSON.parse(jsonStr));
+                        } catch (e) {
+                            console.error('Failed to parse skipped items', e);
+                        }
+                    } else if (line === 'PHIS_INVALID_CREDENTIALS') {
+                        setPhisAuthError({
+                            staffName: session.profiles?.name || null,
+                            message: 'Login Failed. Incorrect ID / Password. Please update your PhIS credentials and try again.'
+                        });
+                    }
+                }
+            };
 
             while (true) {
                 const { done, value } = await reader.read();
-                if (done) break;
+                if (done) {
+                    buffer += decoder.decode();
+                    const remaining = buffer.trim();
+                    if (remaining.length > 0) {
+                        processLines([remaining]);
+                    }
+                    break;
+                }
 
-                const chunk = decoder.decode(value, { stream: true });
-                const lines = chunk.split('\n').filter(l => l.trim().length > 0);
+                buffer += decoder.decode(value, { stream: true });
+                const parts = buffer.split('\n');
+                buffer = parts.pop() ?? '';
+                const lines = parts.map(l => l.trim()).filter(l => l.length > 0);
                 if (lines.length > 0) {
-                    const displayLines = lines.filter(l => !l.startsWith('JSON_SKIPPED_ITEMS:'));
-                    if (displayLines.length > 0) {
-                        setTerminalLogs(prev => [...prev, ...displayLines]);
-                    }
-
-                    for (const line of lines) {
-                        if (line.startsWith('The PhIS Indent Number is: ')) {
-                            const indentNo = line.replace('The PhIS Indent Number is: ', '').trim();
-                            setSuccessIndentNo(indentNo);
-                        } else if (line.startsWith('JSON_SKIPPED_ITEMS:')) {
-                            try {
-                                const jsonStr = line.replace('JSON_SKIPPED_ITEMS:', '').trim();
-                                setSkippedItems(JSON.parse(jsonStr));
-                            } catch (e) {
-                                console.error('Failed to parse skipped items', e);
-                            }
-                        }
-                    }
+                    processLines(lines);
                 }
             }
             setTerminalLogs(prev => [...prev, 'Process finished.']);
@@ -278,6 +304,9 @@ export const useCartPage = () => {
                 console.error('Error in PhIS indent:', error);
                 setTerminalLogs(prev => [...prev, `Error: ${error.message}`]);
             }
+        } finally {
+            abortControllerRef.current = null;
+            setIsPhisRunning(false);
         }
     };
 
@@ -287,7 +316,7 @@ export const useCartPage = () => {
             abortControllerRef.current = null;
         }
 
-        if (activeSessionId) {
+        if (isPhisRunning && activeSessionId) {
             try {
                 const token = localStorage.getItem('token');
                 const apiUrl = import.meta.env.PROD ? '/arise/api' : 'http://localhost:3005/api';
@@ -303,6 +332,7 @@ export const useCartPage = () => {
                 console.error("Failed to abort process remotely", err);
             }
         }
+        setIsPhisRunning(false);
         setIsTerminalVisible(false);
         setActiveSessionId(null);
     };
@@ -651,9 +681,12 @@ export const useCartPage = () => {
         submittingSession,
         isTerminalVisible,
         setIsTerminalVisible,
+        isPhisRunning,
         terminalLogs,
         successIndentNo,
         setSuccessIndentNo,
+        phisAuthError,
+        setPhisAuthError,
         skippedItems,
         fetchCartSessions,
         handleUpdateQuantity,

@@ -350,9 +350,12 @@ const CartDesktopView = ({
     updatingQty,
     submittingSession,
     isTerminalVisible,
+    isPhisRunning = false,
     terminalLogs = [],
     successIndentNo,
     setSuccessIndentNo,
+    phisAuthError = null,
+    setPhisAuthError = () => { },
     skippedItems = [],
     handleUpdateQuantity,
     handlePhisIndentClick,
@@ -1027,8 +1030,8 @@ const CartDesktopView = ({
                                                 </Tooltip>
                                             ) : (
                                                 <>
-                                                    {/*}
-                                                    <Tooltip title="Trigger automated background PhIS submission for this session">
+
+                                                    <Tooltip title="debug">
                                                         <Button
                                                             size="middle"
                                                             icon={<Terminal size={14} color="#0284c7" />}
@@ -1042,11 +1045,11 @@ const CartDesktopView = ({
                                                                 fontWeight: 600
                                                             }}
                                                         >
-                                                            Indent PhIS
+
                                                         </Button>
                                                     </Tooltip>
-*/}
-                                                    <Tooltip title="Approve indent, generate Kew.PS-8 voucher, and clear session">
+
+                                                    <Tooltip title="Approve indent, generate Kew.PS-8, and clear session">
                                                         <Button
                                                             size="middle"
                                                             type="primary"
@@ -1086,6 +1089,7 @@ const CartDesktopView = ({
                                         </div>
 
                                         {/* Accordion Arrow Button */}
+
                                         <div style={{
                                             width: 28,
                                             height: 28,
@@ -1350,21 +1354,39 @@ const CartDesktopView = ({
                 open={isTerminalVisible}
                 onCancel={handleAbortProcess}
                 footer={[
-                    <Button
-                        key="abort"
-                        danger
-                        type="primary"
-                        size="large"
-                        onClick={handleAbortProcess}
-                        style={{
-                            width: '100%',
-                            fontWeight: 700,
-                            borderRadius: 8,
-                            boxShadow: '0 2px 8px rgba(239, 68, 68, 0.3)'
-                        }}
-                    >
-                        ABORT PHIS PROCESS
-                    </Button>
+                    isPhisRunning ? (
+                        <Button
+                            key="abort"
+                            danger
+                            type="primary"
+                            size="large"
+                            onClick={handleAbortProcess}
+                            style={{
+                                width: '100%',
+                                fontWeight: 700,
+                                borderRadius: 8,
+                                boxShadow: '0 2px 8px rgba(239, 68, 68, 0.3)'
+                            }}
+                        >
+                            ABORT PHIS PROCESS
+                        </Button>
+                    ) : (
+                        <Button
+                            key="close"
+                            type="primary"
+                            size="large"
+                            onClick={handleAbortProcess}
+                            style={{
+                                width: '100%',
+                                background: '#0284c7',
+                                borderColor: '#0284c7',
+                                fontWeight: 700,
+                                borderRadius: 8
+                            }}
+                        >
+                            Close
+                        </Button>
+                    )
                 ]}
                 width={820}
             >
@@ -1398,11 +1420,17 @@ const CartDesktopView = ({
                             alignItems: 'center',
                             gap: 5,
                             fontSize: '11px',
-                            color: '#38bdf8',
+                            color: phisAuthError ? '#f87171' : isPhisRunning ? '#38bdf8' : '#4ade80',
                             fontWeight: 600
                         }}>
-                            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#38bdf8', boxShadow: '0 0 6px #38bdf8' }} />
-                            Live Sync Active
+                            <span style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: '50%',
+                                background: phisAuthError ? '#f87171' : isPhisRunning ? '#38bdf8' : '#4ade80',
+                                boxShadow: phisAuthError ? '0 0 6px #f87171' : isPhisRunning ? '0 0 6px #38bdf8' : '0 0 6px #4ade80'
+                            }} />
+                            {phisAuthError ? 'Invalid Credentials' : isPhisRunning ? 'Live Sync Active' : 'Process Finished'}
                         </span>
                     </div>
 
@@ -1484,7 +1512,7 @@ const CartDesktopView = ({
                         PhIS Indent Successfully Created
                     </div>
                     <div style={{ fontSize: '13px', color: '#64748b', marginTop: 4 }}>
-                        The automated indent order has been officially recorded in hospital PhIS.
+                        The indent has been recorded in PhIS System.
                     </div>
 
                     <div style={{
@@ -1573,6 +1601,78 @@ const CartDesktopView = ({
                             </div>
                         </div>
                     )}
+                </div>
+            </Modal>
+
+            {/* Invalid PhIS Credentials Modal */}
+            <Modal
+                title={null}
+                open={!!phisAuthError}
+                onCancel={() => setPhisAuthError(null)}
+                footer={[
+                    isIssuer ? (
+                        <Button
+                            key="admin"
+                            onClick={() => {
+                                setPhisAuthError(null);
+                                handleAbortProcess();
+                                if (navigate) {
+                                    navigate('/admin');
+                                } else {
+                                    window.location.href = '/admin';
+                                }
+                            }}
+                            style={{ borderRadius: 8, fontWeight: 600 }}
+                        >
+                            Update in Admin Panel
+                        </Button>
+                    ) : null,
+                    <Button
+                        key="close"
+                        type="primary"
+                        onClick={() => setPhisAuthError(null)}
+                        style={{ background: '#dc2626', borderColor: '#dc2626', borderRadius: 8, fontWeight: 600 }}
+                    >
+                        OK
+                    </Button>
+                ]}
+                width={480}
+            >
+                <div style={{ textAlign: 'center', padding: '20px 8px 10px' }}>
+                    <div style={{
+                        width: 58,
+                        height: 58,
+                        borderRadius: '50%',
+                        background: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#dc2626',
+                        marginBottom: 16,
+                        boxShadow: '0 4px 12px rgba(220, 38, 38, 0.15)'
+                    }}>
+                        <AlertCircle size={32} />
+                    </div>
+
+                    <div style={{ fontSize: '18px', fontWeight: 800, color: '#0f172a', fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
+                        Invalid PhIS Credentials
+                    </div>
+                    <div style={{ fontSize: '13.5px', color: '#dc2626', fontWeight: 600, marginTop: 6 }}>
+                        Login Failed. Incorrect ID / Password.
+                    </div>
+                    <div style={{
+                        marginTop: 14,
+                        padding: '12px 16px',
+                        background: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        borderRadius: 10,
+                        fontSize: '13px',
+                        color: '#7f1d1d',
+                        lineHeight: 1.5
+                    }}>
+                        Please update your PhIS credentials{phisAuthError?.staffName ? ` (for ${phisAuthError.staffName})` : ''} and try again.
+                    </div>
                 </div>
             </Modal>
 

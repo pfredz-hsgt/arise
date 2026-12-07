@@ -1,6 +1,31 @@
 import { chromium } from 'playwright';
 
 /**
+ * Waits after login submission for either the PhIS Inventory menu (success)
+ * or the invalid credentials error banner (failure).
+ * @param {import('playwright').Page} page
+ * @returns {Promise<{ authenticated: boolean, errorText?: string }>}
+ */
+async function waitForPhisLoginOutcome(page) {
+    const inventoryMenuLocator = page.locator('span.z-treecell-text:has-text(" Inventory")');
+    const loginFailedLocator = page.locator(
+        '#zc_HtmlNativeComponent_12:has-text("Login Failed"), #zc_Label_7:has-text("Login Failed"), span.z-label:has-text("Login Failed")'
+    );
+
+    await inventoryMenuLocator.or(loginFailedLocator).first().waitFor({ state: 'visible', timeout: 0 });
+
+    if (await loginFailedLocator.first().isVisible()) {
+        const errorText = (await loginFailedLocator.first().textContent().catch(() => ''))?.trim();
+        return {
+            authenticated: false,
+            errorText: errorText || 'Login Failed. Incorrect ID / Password. Please try again.'
+        };
+    }
+
+    return { authenticated: true };
+}
+
+/**
  * Automates the PhIS Indent process.
  * @param {Array} items - Array of items to indent { item_code, requested_qty }
  * @param {Object} options - Options { headless, logCallback }
@@ -51,8 +76,14 @@ async function runPhisIndent(items, options = {}) {
 
         logCallback("Loading...");
 
-        // Wait for Inventory menu to appear (this indicates successful login and dashboard load)
-        await page.waitForSelector('span.z-treecell-text:has-text(" Inventory")', { timeout: 0 }); // Wait indefinitely
+        // Monitor for either successful dashboard load (Inventory menu) or invalid credential banner
+        const loginOutcome = await waitForPhisLoginOutcome(page);
+        if (!loginOutcome.authenticated) {
+            logCallback(`Error: ${loginOutcome.errorText}`);
+            logCallback("Error: Invalid PhIS credentials. Please update your PhIS credentials and try again.");
+            logCallback("PHIS_INVALID_CREDENTIALS");
+            return { success: false, reason: 'invalid_credentials' };
+        }
 
         try {
             const userInfoText = await page.locator('th.z-column div.z-column-content:has-text("User:")').textContent({ timeout: 5000 });
@@ -154,7 +185,7 @@ async function runPhisIndent(items, options = {}) {
             } catch (e) {
                 logCallback(`Skipping item due to error: ${item_code} ${item_name ? `(${item_name})` : ''} - Item not found or unable to be searched`);
                 skippedItems.push({ item_code, item_name, reason: "Item not found or search yielded no results" });
-                
+
                 // press escape to close the bandbox/search popup and reset for the next item
                 await page.keyboard.press('Escape');
                 await page.waitForTimeout(1000);
@@ -271,7 +302,7 @@ async function runPhisIndent(items, options = {}) {
             await page.waitForSelector('input[_comp="tb_IndentApprovalDialog_IndentNo"]', { timeout: 10000 });
             const indentNo = await page.$eval('input[_comp="tb_IndentApprovalDialog_IndentNo"]', el => el.value);
             logCallback(`The PhIS Indent Number is: ${indentNo}`);
-            
+
             const indentDate = await page.$eval('input.z-datebox-input', el => el.value).catch(() => "");
             if (indentDate) {
                 logCallback(`The PhIS Indent Date is: ${indentDate}`);
@@ -301,5 +332,6 @@ async function runPhisIndent(items, options = {}) {
 }
 
 export {
-    runPhisIndent
+    runPhisIndent,
+    waitForPhisLoginOutcome
 };

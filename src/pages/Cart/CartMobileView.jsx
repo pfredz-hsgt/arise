@@ -43,9 +43,12 @@ const CartMobileView = ({
     setEditingItem,
     updatingQty,
     isTerminalVisible,
+    isPhisRunning = false,
     terminalLogs,
     successIndentNo,
     setSuccessIndentNo,
+    phisAuthError = null,
+    setPhisAuthError = () => { },
     skippedItems,
     handleUpdateQuantity,
     startPhisIndent,
@@ -109,8 +112,8 @@ const CartMobileView = ({
 
     const handleConfirmPhis = (session) => {
         Dialog.confirm({
-            title: 'Confirm PhIS Indent',
-            content: `Proceed with automated PhIS indent for ${session.profiles?.name || 'this session'} (${session.indent_items?.length} items)?`,
+            title: 'Confirm',
+            content: `Proceed with automated indent for ${session.profiles?.name || 'this session'} (${session.indent_items?.length} items)?`,
             confirmText: 'Yes, Proceed',
             cancelText: 'Cancel',
             onConfirm: () => {
@@ -827,8 +830,8 @@ const CartMobileView = ({
                     <span style={{ fontSize: 14, fontWeight: 700, color: '#4af626' }}>
                         PhIS Indent Terminal
                     </span>
-                    <span style={{ fontSize: 11, color: '#ff4d4f' }}>
-                        DO NOT CLOSE WINDOW
+                    <span style={{ fontSize: 11, color: phisAuthError ? '#ff4d4f' : isPhisRunning ? '#ff4d4f' : '#94a3b8' }}>
+                        {phisAuthError ? 'INVALID CREDENTIALS' : isPhisRunning ? 'DO NOT CLOSE WINDOW' : 'PROCESS FINISHED'}
                     </span>
                 </div>
 
@@ -862,11 +865,11 @@ const CartMobileView = ({
                     <Button
                         size="large"
                         shape="rounded"
-                        color="danger"
+                        color={isPhisRunning ? 'danger' : 'primary'}
                         onClick={handleAbortProcess}
                         style={{ width: '100%', fontWeight: 700 }}
                     >
-                        ABORT PROCESS
+                        {isPhisRunning ? 'ABORT PROCESS' : 'CLOSE'}
                     </Button>
                 </div>
             </Popup>
@@ -925,6 +928,51 @@ const CartMobileView = ({
                             ))}
                         </div>
                     )}
+                </div>
+            </Popup>
+
+            {/* PhIS Invalid Credentials Popup */}
+            <Popup
+                visible={!!phisAuthError}
+                onMaskClick={() => setPhisAuthError(null)}
+                position="bottom"
+                bodyStyle={{
+                    borderTopLeftRadius: 20,
+                    borderTopRightRadius: 20,
+                    padding: '22px 16px',
+                    background: '#ffffff',
+                    maxHeight: '80vh'
+                }}
+            >
+                <div style={{ textAlign: 'center' }}>
+                    <ExclamationCircleOutlined style={{ fontSize: 42, color: '#dc2626', marginBottom: 8 }} />
+                    <div style={{ fontSize: 17, color: '#0f172a', fontWeight: 700 }}>
+                        Invalid PhIS Credentials
+                    </div>
+                    <div style={{ fontSize: 13, color: '#dc2626', fontWeight: 600, marginTop: 4 }}>
+                        Login Failed. Incorrect ID / Password.
+                    </div>
+                    <div style={{
+                        marginTop: 12,
+                        marginBottom: 16,
+                        padding: '10px 12px',
+                        background: '#fef2f2',
+                        border: '1px solid #fecaca',
+                        borderRadius: 10,
+                        fontSize: 13,
+                        color: '#7f1d1d'
+                    }}>
+                        Please update your PhIS credentials{phisAuthError?.staffName ? ` (for ${phisAuthError.staffName})` : ''} and try again.
+                    </div>
+                    <Button
+                        size="middle"
+                        shape="rounded"
+                        color="danger"
+                        onClick={() => setPhisAuthError(null)}
+                        style={{ width: '100%', fontWeight: 600 }}
+                    >
+                        OK
+                    </Button>
                 </div>
             </Popup>
         </div>
