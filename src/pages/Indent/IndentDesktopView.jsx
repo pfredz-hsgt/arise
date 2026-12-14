@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
     Row,
     Col,
@@ -27,7 +28,9 @@ import {
     Layers,
     Plus,
     SlidersHorizontal,
-    ExternalLink
+    ExternalLink,
+    ShoppingCart,
+    ArrowRight
 } from 'lucide-react';
 import { getSourceColor, getPuchaseTypeColor, getStdKtColor, getUnitColor } from '../../lib/colorMappings';
 import IndentModal from './IndentModal';
@@ -157,6 +160,8 @@ DrugListItem.displayName = 'DrugListItem';
 
 const IndentDesktopView = ({
     unit,
+    isIssuer = false,
+    cartItemCount = 0,
     loading,
     selectedDrug,
     modalVisible,
@@ -180,6 +185,7 @@ const IndentDesktopView = ({
     handleIndentSuccess,
     fetchDrugs
 }) => {
+    const navigate = useNavigate();
     const screens = useBreakpoint();
     const isDesktop = screens.lg;
     const scrollContainerRef = useRef(null);
@@ -373,7 +379,11 @@ const IndentDesktopView = ({
         <div
             ref={scrollContainerRef}
             className="arise-indent-desktop-scroll-container"
-            style={{ width: '100%', overflowX: 'auto', paddingBottom: 40 }}
+            style={{
+                width: '100%',
+                overflowX: 'auto',
+                paddingBottom: !isIssuer && cartItemCount > 0 ? 96 : 40
+            }}
         >
             <div style={{
                 minWidth: 1400,
@@ -683,7 +693,133 @@ const IndentDesktopView = ({
                 onDrugUpdate={fetchDrugs}
             />
 
+            {/* Floating Cart Button for Urgent Indent Drafts */}
+            {!isIssuer && cartItemCount > 0 && (
+                <Tooltip title="Review & Submit Indent" placement="left">
+                    <button
+                        type="button"
+                        onClick={() => navigate('/cart')}
+                        className="arise-floating-cart-btn"
+                        aria-label={`Go to Cart (${cartItemCount} ${cartItemCount === 1 ? 'item' : 'items'}) to submit urgent indent`}
+                        style={{
+                            position: 'fixed',
+                            bottom: 28,
+                            right: modalVisible ? DRAWER_WIDTH + 24 : 28,
+                            zIndex: 950,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 12,
+                            padding: '10px 18px 10px 12px',
+                            borderRadius: 999,
+                            border: '1px solid rgba(255, 255, 255, 0.22)',
+                            background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                            color: '#ffffff',
+                            cursor: 'pointer',
+                            boxShadow: '0 10px 28px rgba(2, 132, 199, 0.38), 0 2px 8px rgba(15, 23, 42, 0.14)',
+                            transition: 'right 0.25s ease, transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease, background 0.2s ease',
+                            fontFamily: "'Plus Jakarta Sans', sans-serif",
+                        }}
+                    >
+                        <div style={{
+                            position: 'relative',
+                            width: 38,
+                            height: 38,
+                            borderRadius: '50%',
+                            background: 'rgba(255, 255, 255, 0.16)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            flexShrink: 0,
+                        }}>
+                            <ShoppingCart size={18} strokeWidth={2.2} color="#ffffff" />
+                            <span
+                                key={cartItemCount}
+                                className="arise-floating-cart-badge"
+                                style={{
+                                    position: 'absolute',
+                                    top: -4,
+                                    right: -4,
+                                    minWidth: 20,
+                                    height: 20,
+                                    padding: '0 5px',
+                                    boxSizing: 'border-box',
+                                    borderRadius: 999,
+                                    background: '#ef4444',
+                                    color: '#ffffff',
+                                    fontSize: '11px',
+                                    fontWeight: 800,
+                                    lineHeight: 1,
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    border: '2px solid #0284c7',
+                                    boxShadow: '0 2px 6px rgba(239, 68, 68, 0.4)',
+                                }}
+                            >
+                                {cartItemCount}
+                            </span>
+                        </div>
+
+                        <div style={{ textAlign: 'left', lineHeight: 1.2 }}>
+                            <div style={{
+                                fontSize: '13.5px',
+                                fontWeight: 700,
+                                letterSpacing: '0.1px',
+                                color: '#ffffff',
+                            }}>
+                                Go to Cart
+                            </div>
+                            <div style={{
+                                fontSize: '11px',
+                                fontWeight: 600,
+                                color: 'rgba(224, 242, 254, 0.92)',
+                                marginTop: 2,
+                            }}>
+                                {cartItemCount} {cartItemCount === 1 ? 'item' : 'items'}
+                            </div>
+                        </div>
+
+                        <ArrowRight size={16} strokeWidth={2.4} color="#e0f2fe" style={{ marginLeft: 2 }} />
+                    </button>
+                </Tooltip>
+            )}
+
             <style>{`
+                .arise-floating-cart-btn {
+                    animation: ariseCartEnter 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+                }
+                .arise-floating-cart-btn:hover {
+                    transform: translateY(-2px);
+                    background: linear-gradient(135deg, #0369a1 0%, #075985 100%) !important;
+                    box-shadow: 0 14px 32px rgba(2, 132, 199, 0.46), 0 4px 12px rgba(15, 23, 42, 0.16) !important;
+                }
+                .arise-floating-cart-btn:active {
+                    transform: translateY(0) scale(0.97);
+                }
+                .arise-floating-cart-badge {
+                    animation: ariseBadgePop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+                }
+                @keyframes ariseCartEnter {
+                    from {
+                        opacity: 0;
+                        transform: translateY(16px) scale(0.94);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0) scale(1);
+                    }
+                }
+                @keyframes ariseBadgePop {
+                    0% {
+                        transform: scale(0.6);
+                    }
+                    60% {
+                        transform: scale(1.2);
+                    }
+                    100% {
+                        transform: scale(1);
+                    }
+                }
                 .arise-drug-card:hover {
                     border-color: #38bdf8 !important;
                     box-shadow: 0 4px 14px rgba(2, 132, 199, 0.12) !important;

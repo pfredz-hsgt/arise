@@ -19,11 +19,14 @@ import {
     EnvironmentOutlined
 } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
+import { ShoppingCart, ArrowRight } from 'lucide-react';
 import { getSourceColor, getPuchaseTypeColor, getStdKtColor, getUnitColor } from '../../lib/colorMappings';
 import IndentModal from './IndentModal';
 
 const IndentMobileView = ({
     unit,
+    isIssuer = false,
+    cartItemCount = 0,
     loading,
     selectedDrug,
     modalVisible,
@@ -64,7 +67,7 @@ const IndentMobileView = ({
             display: 'flex',
             flexDirection: 'column',
             minHeight: '100%',
-            paddingBottom: '80px',
+            paddingBottom: !isIssuer && cartItemCount > 0 ? 'calc(124px + env(safe-area-inset-bottom, 0px))' : '80px',
             background: '#f8fafc'
         }}>
             {/* Header */}
@@ -441,6 +444,124 @@ const IndentMobileView = ({
                 onSuccess={handleIndentSuccess}
                 onDrugUpdate={fetchDrugs}
             />
+
+            {/* Compact Floating Cart Button */}
+            {!isIssuer && cartItemCount > 0 && !modalVisible && (
+                <button
+                    type="button"
+                    onClick={() => navigate('/cart')}
+                    className="arise-mobile-floating-cart-btn"
+                    aria-label={`View Cart (${cartItemCount} ${cartItemCount === 1 ? 'item' : 'items'})`}
+                    style={{
+                        position: 'fixed',
+                        right: 14,
+                        bottom: 'calc(64px + env(safe-area-inset-bottom, 0px))',
+                        zIndex: 950,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '7px 13px 7px 9px',
+                        borderRadius: 999,
+                        border: '1px solid rgba(255, 255, 255, 0.24)',
+                        background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                        color: '#ffffff',
+                        cursor: 'pointer',
+                        boxShadow: '0 8px 22px rgba(2, 132, 199, 0.38), 0 2px 6px rgba(15, 23, 42, 0.16)',
+                        fontFamily: "'Plus Jakarta Sans', sans-serif",
+                        userSelect: 'none',
+                        WebkitUserSelect: 'none',
+                        WebkitTouchCallout: 'none',
+                        WebkitTapHighlightColor: 'transparent',
+                        touchAction: 'manipulation',
+                    }}
+                >
+                    <div style={{
+                        position: 'relative',
+                        width: 28,
+                        height: 28,
+                        borderRadius: '50%',
+                        background: 'rgba(255, 255, 255, 0.18)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                    }}>
+                        <ShoppingCart size={15} strokeWidth={2.2} color="#ffffff" />
+                        <span
+                            key={cartItemCount}
+                            className="arise-mobile-floating-cart-badge"
+                            style={{
+                                position: 'absolute',
+                                top: -4,
+                                right: -5,
+                                minWidth: 18,
+                                height: 18,
+                                padding: '0 4px',
+                                boxSizing: 'border-box',
+                                borderRadius: 999,
+                                background: '#ef4444',
+                                color: '#ffffff',
+                                fontSize: '10.5px',
+                                fontWeight: 800,
+                                lineHeight: 1,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                border: '2px solid #0284c7',
+                                boxShadow: '0 2px 5px rgba(239, 68, 68, 0.4)',
+                            }}
+                        >
+                            {cartItemCount}
+                        </span>
+                    </div>
+
+                    <span style={{
+                        fontSize: '13px',
+                        fontWeight: 700,
+                        letterSpacing: '0.1px',
+                        color: '#ffffff',
+                        whiteSpace: 'nowrap',
+                    }}>
+
+                    </span>
+
+                    <ArrowRight size={14} strokeWidth={2.4} color="#e0f2fe" />
+                </button>
+            )}
+
+            <style>{`
+                .arise-mobile-floating-cart-btn {
+                    animation: ariseMobileCartEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+                    transition: transform 0.15s ease, box-shadow 0.15s ease;
+                }
+                .arise-mobile-floating-cart-btn:active {
+                    transform: scale(0.95);
+                }
+                .arise-mobile-floating-cart-badge {
+                    animation: ariseMobileBadgePop 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
+                }
+                @keyframes ariseMobileCartEnter {
+                    from {
+                        opacity: 0;
+                        transform: translateY(12px) scale(0.94);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0) scale(1);
+                    }
+                }
+                @keyframes ariseMobileBadgePop {
+                    0% {
+                        transform: scale(0.6);
+                    }
+                    60% {
+                        transform: scale(1.2);
+                    }
+                    100% {
+                        transform: scale(1);
+                    }
+                }
+            `}</style>
         </div>
     );
 };

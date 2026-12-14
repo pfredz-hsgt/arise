@@ -27,8 +27,8 @@ import {
     ShoppingCartOutlined,
     ThunderboltOutlined
 } from '@ant-design/icons';
-import { message } from 'antd';
-import { getPuchaseTypeColor, getStdKtColor, getUnitColor } from '../../lib/colorMappings';
+import { message, Tag } from 'antd';
+import { getPuchaseTypeColor, getStdKtColor, getUnitColor, getSourceColor } from '../../lib/colorMappings';
 import dayjs from 'dayjs';
 
 const CartMobileView = ({
@@ -391,6 +391,21 @@ const CartMobileView = ({
                                             }}>
                                                 {session.session_type}
                                             </span>
+                                            {isUrgent && isIndenter && (
+                                                <Tag
+                                                    color={session.indent_source ? getSourceColor(session.indent_source) : 'default'}
+                                                    style={{
+                                                        margin: 0,
+                                                        fontSize: 10,
+                                                        fontWeight: 700,
+                                                        borderRadius: 4,
+                                                        lineHeight: '16px',
+                                                        padding: '0 6px'
+                                                    }}
+                                                >
+                                                    {session.indent_source || 'No Source'}
+                                                </Tag>
+                                            )}
                                             {session.rak && (
                                                 <span style={{
                                                     background: '#faf5ff',
@@ -416,8 +431,12 @@ const CartMobileView = ({
                                                 loading={submittingSession}
                                                 onClick={() => {
                                                     Dialog.confirm({
-                                                        title: 'Submit Urgent Indent?',
-                                                        content: 'Are you sure? This action cannot be reversed.',
+                                                        title: session.indent_source
+                                                            ? `Submit ${session.indent_source} Indent?`
+                                                            : 'Submit Urgent Indent?',
+                                                        content: session.indent_source
+                                                            ? `Submit items from ${session.indent_source} to Issuer? This action cannot be reversed.`
+                                                            : 'Are you sure? This action cannot be reversed.',
                                                         confirmText: 'Submit',
                                                         cancelText: 'Cancel',
                                                         onConfirm: () => {

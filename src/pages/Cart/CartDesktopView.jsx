@@ -39,7 +39,7 @@ import {
     Send,
     Trash2
 } from 'lucide-react';
-import { getPuchaseTypeColor, getStdKtColor, getUnitColor } from '../../lib/colorMappings';
+import { getPuchaseTypeColor, getStdKtColor, getUnitColor, getSourceColor } from '../../lib/colorMappings';
 import dayjs from 'dayjs';
 
 const { Title, Text } = Typography;
@@ -899,22 +899,32 @@ const CartDesktopView = ({
 
                                         {/* Workflow Badge */}
                                         {isUrgent ? (
-                                            <span style={{
-                                                display: 'inline-flex',
-                                                alignItems: 'center',
-                                                gap: 4,
-                                                fontSize: '11px',
-                                                fontWeight: 700,
-                                                color: '#b91c1c',
-                                                background: '#fef2f2',
-                                                border: '1px solid #fecaca',
-                                                padding: '2px 8px',
-                                                borderRadius: 6,
-                                                textTransform: 'uppercase',
-                                                letterSpacing: '0.4px'
-                                            }}>
-                                                <Zap size={12} /> Urgent
-                                            </span>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                <span style={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: 4,
+                                                    fontSize: '11px',
+                                                    fontWeight: 700,
+                                                    color: '#b91c1c',
+                                                    background: '#fef2f2',
+                                                    border: '1px solid #fecaca',
+                                                    padding: '2px 8px',
+                                                    borderRadius: 6,
+                                                    textTransform: 'uppercase',
+                                                    letterSpacing: '0.4px'
+                                                }}>
+                                                    <Zap size={12} /> Urgent
+                                                </span>
+                                                {isIndenter && (
+                                                    <Tag
+                                                        color={session.indent_source ? getSourceColor(session.indent_source) : 'default'}
+                                                        style={{ margin: 0, fontWeight: 700, borderRadius: 4 }}
+                                                    >
+                                                        {session.indent_source || 'No Source'}
+                                                    </Tag>
+                                                )}
+                                            </div>
                                         ) : (
                                             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                                                 <span style={{
@@ -993,7 +1003,7 @@ const CartDesktopView = ({
                                         {/* Action Buttons */}
                                         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }} onClick={(e) => e.stopPropagation()}>
                                             {isIndenter ? (
-                                                <Tooltip title="Submit this draft urgent indent to the pharmacy issuer for approval">
+                                                <Tooltip title="Confirm & Send for Approval">
                                                     <Button
                                                         size="middle"
                                                         type="primary"
@@ -1001,8 +1011,12 @@ const CartDesktopView = ({
                                                         icon={<Send size={15} />}
                                                         onClick={() => {
                                                             Modal.confirm({
-                                                                title: 'Submit Urgent Indent to Issuer?',
-                                                                content: 'Once submitted, the status will change to Pending and appear on the Issuer cart for approval.',
+                                                                title: session.indent_source
+                                                                    ? `Submit ${session.indent_source} Urgent Indent?`
+                                                                    : 'Submit Urgent Indent to Issuer?',
+                                                                content: session.indent_source
+                                                                    ? `Once submitted, items from ${session.indent_source} will appear on the Issuer cart for approval.`
+                                                                    : 'Once submitted, the status will appear on the Issuer cart for approval.',
                                                                 okText: 'Submit Indent',
                                                                 cancelText: 'Cancel',
                                                                 okButtonProps: {
@@ -1025,7 +1039,7 @@ const CartDesktopView = ({
                                                             boxShadow: '0 2px 6px rgba(22, 163, 74, 0.25)'
                                                         }}
                                                     >
-                                                        Submit Indent
+                                                        Submit
                                                     </Button>
                                                 </Tooltip>
                                             ) : (

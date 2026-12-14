@@ -68,16 +68,22 @@ export const useCartPage = () => {
                 })
                 .filter(sess => sess.indent_items.length > 0);
 
-            // Map indent_requests to a mock session grouped by user and unit
+            // Map indent_requests to a mock session grouped by user and unit (and indent_source for Indenter)
             if (requestsData && requestsData.length > 0) {
                 const groupedRequests = requestsData.reduce((acc, req) => {
                     const profileName = req.profiles?.name || 'Unknown Indenter';
                     const userUnit = req.user_main_unit || req.inventory_items?.main_unit || unit;
-                    const groupKey = `${profileName}_${userUnit}`;
+                    const indentSource = req.inventory_items?.indent_source || null;
+                    const sourceKey = indentSource || '__NONE__';
+                    const groupKey = isIndenter
+                        ? `${profileName}_${userUnit}_${sourceKey}`
+                        : `${profileName}_${userUnit}`;
                     if (!acc[groupKey]) {
                         acc[groupKey] = {
                             profileName,
                             userUnit,
+                            indentSource: isIndenter ? indentSource : null,
+                            sourceKey,
                             reqs: []
                         };
                     }
@@ -85,8 +91,15 @@ export const useCartPage = () => {
                     return acc;
                 }, {});
 
-                Object.values(groupedRequests).forEach((group, index) => {
-                    const { profileName, userUnit, reqs } = group;
+                const requestGroups = Object.values(groupedRequests);
+                if (isIndenter) {
+                    requestGroups.sort((a, b) =>
+                        (a.indentSource || '\uffff').localeCompare(b.indentSource || '\uffff')
+                    );
+                }
+
+                requestGroups.forEach((group, index) => {
+                    const { profileName, userUnit, indentSource, sourceKey, reqs } = group;
                     const uniqueMappedItems = new Map();
                     reqs.forEach(req => {
                         const parsedQty = Number(req.requested_qty) || 0;
@@ -118,11 +131,14 @@ export const useCartPage = () => {
                         );
 
                     processedSessions.push({
-                        id: `adhoc-requests-${profileName}-${userUnit}-${index}`,
+                        id: isIndenter
+                            ? `adhoc-requests-${profileName}-${userUnit}-${sourceKey}`
+                            : `adhoc-requests-${profileName}-${userUnit}-${index}`,
                         created_at: reqs[0].created_at,
                         session_type: 'Urgent Indent',
                         status: reqs[0].status || (isIndenter ? 'Draft' : 'Pending'),
                         rak: null,
+                        indent_source: indentSource,
                         profiles: {
                             name: profileName,
                             phis_username: reqs[0].profiles?.phis_username,
@@ -145,7 +161,7 @@ export const useCartPage = () => {
         } finally {
             if (!silent) setLoading(false);
         }
-    }, [unit]);
+    }, [unit, isIndenter]);
 
     useEffect(() => {
         fetchCartSessions();

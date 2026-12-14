@@ -10,7 +10,8 @@ import {
     RotateCcw,
     FileText,
     AlertTriangle,
-    BarChart3
+    BarChart3,
+    ShoppingCart
 } from 'lucide-react';
 import { getUnitColor } from '../../lib/colorMappings';
 import logo from '../../img/logo.svg';
@@ -21,9 +22,12 @@ const { Option } = Select;
 const HomeDesktopView = ({
     unit,
     profile,
+    isIndenter = false,
     raks = [],
     loadingRaks = false,
     draftSession,
+    pendingCartCount = 0,
+    pendingCartSources = [],
     handleStartRoutine,
     navigate
 }) => {
@@ -63,8 +67,21 @@ const HomeDesktopView = ({
                     pointer-events: none;
                 }
 
-                /* Active Draft Banner (Amber / Warning Alert) */
+                /* Active Routine Draft Banner (Blue) */
                 .draft-alert-banner {
+                    background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 60%, #eff6ff 100%);
+                    border: 1px solid #bae6fd;
+                    border-radius: 14px;
+                    padding: 14px 20px;
+                    margin-bottom: 24px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: space-between;
+                    box-shadow: 0 4px 14px rgba(2, 132, 199, 0.1);
+                }
+
+                /* Pending Urgent Cart Banner (Orange) */
+                .cart-pending-banner {
                     background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 50%, #fef9c3 100%);
                     border: 1px solid #fde68a;
                     border-radius: 14px;
@@ -73,6 +90,7 @@ const HomeDesktopView = ({
                     display: flex;
                     align-items: center;
                     justify-content: space-between;
+                    gap: 16px;
                     box-shadow: 0 4px 14px rgba(245, 158, 11, 0.1);
                 }
 
@@ -226,13 +244,20 @@ const HomeDesktopView = ({
                         Select an inventory indent workflow to begin.
                     </Text>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginTop: 14 }}>
-                        {draftSession ? (
-                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '12px', color: '#b45309', fontWeight: 600 }}>
-                                <AlertTriangle size={14} style={{ color: '#d97706' }} />
+                    <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 16, marginTop: 14 }}>
+                        {draftSession && (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '12px', color: '#0369a1', fontWeight: 600 }}>
+                                <AlertTriangle size={14} style={{ color: '#0284c7' }} />
                                 <span>You have uncompleted indent draft</span>
                             </div>
-                        ) : (
+                        )}
+                        {isIndenter && pendingCartCount > 0 && (
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '12px', color: '#b45309', fontWeight: 600 }}>
+                                <ShoppingCart size={14} style={{ color: '#d97706' }} />
+                                <span>You have {pendingCartCount} urgent {pendingCartCount === 1 ? 'item' : 'items'} pending in cart</span>
+                            </div>
+                        )}
+                        {!draftSession && !(isIndenter && pendingCartCount > 0) && (
                             <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '12px', color: '#16a34a', fontWeight: 600 }}>
                                 <CheckCircle2 size={14} style={{ color: '#16a34a' }} />
                                 <span>All indent completed, no pending indent draft</span>
@@ -262,15 +287,15 @@ const HomeDesktopView = ({
                     animate={{ opacity: 1, scale: 1 }}
                 >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                        <div style={{ width: 38, height: 38, borderRadius: '50%', background: '#fef3c7', border: '1px solid #fde68a', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#d97706', flexShrink: 0 }}>
+                        <div style={{ width: 38, height: 38, borderRadius: '50%', background: '#e0f2fe', border: '1px solid #bae6fd', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#0284c7', flexShrink: 0 }}>
                             <RotateCcw size={18} />
                         </div>
                         <div>
-                            <div style={{ fontWeight: 700, color: '#92400e', fontSize: '14px', display: 'flex', alignItems: 'center', gap: 6 }}>
-                                <AlertTriangle size={15} style={{ color: '#d97706' }} />
+                            <div style={{ fontWeight: 700, color: '#0c4a6e', fontSize: '14px', display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <AlertTriangle size={15} style={{ color: '#0284c7' }} />
                                 <span>Routine Indent Draft In Progress</span>
                             </div>
-                            <div style={{ fontSize: '12.5px', color: '#b45309', marginTop: 2 }}>
+                            <div style={{ fontSize: '12.5px', color: '#0369a1', marginTop: 2 }}>
                                 You have an uncompleted draft saved for <strong>Rak {draftSession.rak}</strong>.
                             </div>
                         </div>
@@ -278,6 +303,74 @@ const HomeDesktopView = ({
                     <button
                         type="button"
                         onClick={() => navigate(`/routine-indent?rak=${encodeURIComponent(draftSession.rak)}`)}
+                        style={{
+                            background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: 8,
+                            padding: '9px 18px',
+                            fontWeight: 600,
+                            fontSize: '13px',
+                            cursor: 'pointer',
+                            boxShadow: '0 2px 8px rgba(2, 132, 199, 0.25)',
+                            transition: 'all 0.2s ease',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            flexShrink: 0
+                        }}
+                        onMouseEnter={(e) => {
+                            e.currentTarget.style.background = 'linear-gradient(135deg, #0369a1 0%, #075985 100%)';
+                            e.currentTarget.style.transform = 'translateY(-1px)';
+                            e.currentTarget.style.boxShadow = '0 4px 12px rgba(2, 132, 199, 0.35)';
+                        }}
+                        onMouseLeave={(e) => {
+                            e.currentTarget.style.background = 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)';
+                            e.currentTarget.style.transform = 'translateY(0)';
+                            e.currentTarget.style.boxShadow = '0 2px 8px rgba(2, 132, 199, 0.25)';
+                        }}
+                    >
+                        <span>Resume Draft</span>
+                        <ArrowRight size={14} />
+                    </button>
+                </motion.div>
+            )}
+
+            {/* 2b. Pending Urgent Cart Banner (if indenter has unsubmitted urgent items in cart) */}
+            {isIndenter && pendingCartCount > 0 && (
+                <motion.div
+                    className="cart-pending-banner"
+                    initial={{ opacity: 0, scale: 0.98 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <div style={{ width: 38, height: 38, borderRadius: '50%', background: '#fef3c7', border: '1px solid #fde68a', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#d97706', flexShrink: 0 }}>
+                            <ShoppingCart size={18} />
+                        </div>
+                        <div>
+                            <div style={{ fontWeight: 700, color: '#92400e', fontSize: '14px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <span>Urgent Indent Items Pending Submission</span>
+                                <span style={{
+                                    fontSize: '11px',
+                                    fontWeight: 700,
+                                    color: '#b45309',
+                                    background: '#ffffff',
+                                    border: '1px solid #fde68a',
+                                    padding: '1px 8px',
+                                    borderRadius: 999
+                                }}>
+                                    {pendingCartCount} {pendingCartCount === 1 ? 'item' : 'items'}
+                                </span>
+                            </div>
+                            <div style={{ fontSize: '12.5px', color: '#b45309', marginTop: 2 }}>
+                                You have {pendingCartCount} urgent indent {pendingCartCount === 1 ? 'item' : 'items'} waiting in your cart
+                                {pendingCartSources.length > 0 ? ` (${pendingCartSources.join(', ')})` : ''} to be submitted to Issuer.
+                            </div>
+                        </div>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={() => navigate('/cart')}
                         style={{
                             background: 'linear-gradient(135deg, #f59e0b 0%, #d97706 100%)',
                             color: '#ffffff',
@@ -305,7 +398,7 @@ const HomeDesktopView = ({
                             e.currentTarget.style.boxShadow = '0 2px 8px rgba(217, 119, 6, 0.25)';
                         }}
                     >
-                        <span>Resume Draft</span>
+                        <span>Review & Submit</span>
                         <ArrowRight size={14} />
                     </button>
                 </motion.div>

@@ -9,7 +9,8 @@ import { useAuth } from '../../contexts/AuthContext';
  * draft session inspection, and routine indent startup logic.
  */
 export const useHomePage = () => {
-    const { profile, user } = useAuth();
+    const { profile, user, isIssuer } = useAuth();
+    const isIndenter = Boolean(user) && !isIssuer;
     const navigate = useNavigate();
     const unit = profile?.main_unit || user?.main_unit || 'OPD';
 
@@ -17,6 +18,8 @@ export const useHomePage = () => {
     const [loadingRaks, setLoadingRaks] = useState(true);
     const [selectedRak, setSelectedRak] = useState(null);
     const [draftSession, setDraftSession] = useState(null);
+    const [pendingCartCount, setPendingCartCount] = useState(0);
+    const [pendingCartSources, setPendingCartSources] = useState([]);
 
     const fetchRaks = useCallback(async () => {
         try {
@@ -44,10 +47,29 @@ export const useHomePage = () => {
         }
     }, []);
 
+    const checkPendingCart = useCallback(async () => {
+        if (!isIndenter) {
+            setPendingCartCount(0);
+            setPendingCartSources([]);
+            return;
+        }
+        try {
+            const { requestsData } = await api.get(`/indents/cart?main_unit=${encodeURIComponent(unit)}`);
+            const items = requestsData || [];
+            const uniqueItems = new Set(items.map(req => req.item_id || req.id));
+            const sources = [...new Set(items.map(req => req.inventory_items?.indent_source).filter(Boolean))].sort();
+            setPendingCartCount(uniqueItems.size);
+            setPendingCartSources(sources);
+        } catch (err) {
+            console.error("Error checking pending cart items", err);
+        }
+    }, [isIndenter, unit]);
+
     useEffect(() => {
         fetchRaks();
         checkDraftSession();
-    }, [fetchRaks, checkDraftSession]);
+        checkPendingCart();
+    }, [fetchRaks, checkDraftSession, checkPendingCart]);
 
     const handleStartRoutine = async (rakValue) => {
         const targetRak = typeof rakValue === 'object' ? rakValue?.rak : rakValue;
@@ -94,11 +116,14 @@ export const useHomePage = () => {
         unit,
         user,
         profile,
+        isIndenter,
         raks,
         loadingRaks,
         selectedRak,
         setSelectedRak,
         draftSession,
+        pendingCartCount,
+        pendingCartSources,
         handleStartRoutine,
         navigate
     };

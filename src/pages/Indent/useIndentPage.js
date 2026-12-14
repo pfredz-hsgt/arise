@@ -3,22 +3,30 @@ import { message } from 'antd';
 import { api } from '../../lib/api';
 import { useAuth } from '../../contexts/AuthContext';
 
+const getDefaultIndentSource = (mainUnit) => {
+    const normalizedUnit = mainUnit?.trim().toUpperCase();
+    if (normalizedUnit === 'IPD') return 'IPD Substor';
+    if (normalizedUnit === 'OPD' || normalizedUnit === 'ED') return 'OPD Substor';
+    return 'ALL';
+};
+
 /**
  * Headless hook encapsulating drug catalog data fetching, filtering by search/row/source,
  * pagination, and modal selection for Urgent Indent.
  */
 export const useIndentPage = () => {
-    const { user, profile } = useAuth();
+    const { user, profile, isIssuer } = useAuth();
     const unit = profile?.main_unit || user?.main_unit || 'OPD';
 
     const [drugs, setDrugs] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [cartItemCount, setCartItemCount] = useState(0);
     const [selectedDrug, setSelectedDrug] = useState(null);
     const [modalVisible, setModalVisible] = useState(false);
     const [indentRows, setIndentRows] = useState([]);
     const [selectedIndentRow, setSelectedIndentRow] = useState('ALL');
     const [indentSources, setIndentSources] = useState([]);
-    const [selectedIndentSource, setSelectedIndentSource] = useState('ALL');
+    const [selectedIndentSource, setSelectedIndentSource] = useState(() => getDefaultIndentSource(unit));
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(50);
     const [searchQuery, setSearchQuery] = useState('');
@@ -50,6 +58,29 @@ export const useIndentPage = () => {
     useEffect(() => {
         fetchDrugs();
     }, [fetchDrugs]);
+
+    // Sync default source filter when user's unit resolves or changes
+    useEffect(() => {
+        setSelectedIndentSource(getDefaultIndentSource(unit));
+    }, [unit]);
+
+    const fetchCartCount = useCallback(async () => {
+        if (isIssuer || !user) {
+            setCartItemCount(0);
+            return;
+        }
+        try {
+            const { requestsData } = await api.get(`/indents/cart?main_unit=${encodeURIComponent(unit)}`);
+            const uniqueItems = new Set((requestsData || []).map(item => item.item_id || item.id));
+            setCartItemCount(uniqueItems.size);
+        } catch (error) {
+            console.error('Error fetching cart count:', error);
+        }
+    }, [isIssuer, user, unit]);
+
+    useEffect(() => {
+        fetchCartCount();
+    }, [fetchCartCount]);
 
     // Reset to page 1 when query or filters change
     useEffect(() => {
@@ -108,12 +139,16 @@ export const useIndentPage = () => {
     const handleIndentSuccess = useCallback(() => {
         setModalVisible(false);
         message.success('Item added to cart successfully!');
-    }, []);
+        fetchCartCount();
+    }, [fetchCartCount]);
 
     return {
         unit,
         user,
         profile,
+        isIssuer,
+        cartItemCount,
+        fetchCartCount,
         drugs,
         loading,
         selectedDrug,

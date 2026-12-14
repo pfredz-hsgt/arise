@@ -23,7 +23,8 @@ import {
     CloseOutlined,
     LockOutlined,
     KeyOutlined,
-    SettingOutlined
+    SettingOutlined,
+    ShoppingCartOutlined
 } from '@ant-design/icons';
 import { useAuth } from '../../contexts/AuthContext';
 import { getUnitColor } from '../../lib/colorMappings';
@@ -32,11 +33,14 @@ const HomeMobileView = ({
     unit,
     user,
     profile,
+    isIndenter = false,
     raks,
     loadingRaks,
     selectedRak,
     setSelectedRak,
     draftSession,
+    pendingCartCount = 0,
+    pendingCartSources = [],
     handleStartRoutine,
     navigate
 }) => {
@@ -191,22 +195,22 @@ const HomeMobileView = ({
                 {/* Active Routine Draft Resume Banner (if in progress) */}
                 {draftSession && (
                     <div style={{
-                        background: 'linear-gradient(135deg, #fff7e6 0%, #fffbe6 100%)',
-                        border: '1.5px solid #ffd591',
+                        background: 'linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%)',
+                        border: '1.5px solid #bae6fd',
                         borderRadius: 14,
                         padding: '12px 14px',
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        boxShadow: '0 2px 8px rgba(250,140,22,0.12)'
+                        boxShadow: '0 2px 8px rgba(2, 132, 199, 0.12)'
                     }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <div style={{
                                 width: 36,
                                 height: 36,
                                 borderRadius: 18,
-                                background: '#ffe7ba',
-                                color: '#d46b08',
+                                background: '#bae6fd',
+                                color: '#0369a1',
                                 display: 'flex',
                                 alignItems: 'center',
                                 justifyContent: 'center',
@@ -215,10 +219,10 @@ const HomeMobileView = ({
                                 <PlayCircleOutlined />
                             </div>
                             <div>
-                                <div style={{ fontSize: 13, fontWeight: 700, color: '#873800' }}>
+                                <div style={{ fontSize: 13, fontWeight: 700, color: '#0c4a6e' }}>
                                     Active Draft: Rak {draftSession.rak}
                                 </div>
-                                <div style={{ fontSize: 11, color: '#ad4e00' }}>
+                                <div style={{ fontSize: 11, color: '#0369a1' }}>
                                     Tap to resume shelf audit
                                 </div>
                             </div>
@@ -229,14 +233,78 @@ const HomeMobileView = ({
                             shape="rounded"
                             onClick={() => navigate(`/routine-indent?rak=${encodeURIComponent(draftSession.rak)}`)}
                             style={{
-                                borderColor: '#ffa940',
-                                color: '#d46b08',
+                                borderColor: '#38bdf8',
+                                color: '#0284c7',
                                 background: '#ffffff',
                                 fontWeight: 700,
                                 fontSize: 12
                             }}
                         >
                             Resume
+                        </Button>
+                    </div>
+                )}
+
+                {/* Pending Urgent Cart Banner (if indenter has items in cart) */}
+                {isIndenter && pendingCartCount > 0 && (
+                    <div style={{
+                        background: 'linear-gradient(135deg, #fff7e6 0%, #fffbe6 100%)',
+                        border: '1.5px solid #ffd591',
+                        borderRadius: 14,
+                        padding: '12px 14px',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 10,
+                        boxShadow: '0 2px 8px rgba(250,140,22,0.12)'
+                    }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+                            <div style={{
+                                width: 36,
+                                height: 36,
+                                borderRadius: 18,
+                                background: '#ffe7ba',
+                                color: '#d46b08',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                fontSize: 16,
+                                flexShrink: 0
+                            }}>
+                                <ShoppingCartOutlined />
+                            </div>
+                            <div style={{ minWidth: 0 }}>
+                                <div style={{ fontSize: 13, fontWeight: 700, color: '#873800' }}>
+                                    Urgent Cart: {pendingCartCount} {pendingCartCount === 1 ? 'item' : 'items'} pending
+                                </div>
+                                <div style={{
+                                    fontSize: 11,
+                                    color: '#ad4e00',
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis'
+                                }}>
+                                    {pendingCartSources.length > 0
+                                        ? `${pendingCartSources.join(', ')} · Tap to submit`
+                                        : 'Tap to review & submit to Issuer'}
+                                </div>
+                            </div>
+                        </div>
+
+                        <Button
+                            size="small"
+                            shape="rounded"
+                            onClick={() => navigate('/cart')}
+                            style={{
+                                borderColor: '#ffa940',
+                                color: '#d46b08',
+                                background: '#ffffff',
+                                fontWeight: 700,
+                                fontSize: 12,
+                                flexShrink: 0
+                            }}
+                        >
+                            View Cart
                         </Button>
                     </div>
                 )}
