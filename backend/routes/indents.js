@@ -377,6 +377,9 @@ router.post('/phis-indent', authenticateToken, async (req, res) => {
         activePhisProcesses.set(sessionId, options);
     }
 
+    req.setTimeout(0);
+    res.setTimeout(0);
+
     const abortProcess = () => {
         if (!options.isAborted && !res.writableEnded) {
             options.isAborted = true;
@@ -388,7 +391,6 @@ router.post('/phis-indent', authenticateToken, async (req, res) => {
     };
 
     req.on('aborted', abortProcess);
-    req.on('close', abortProcess);
     res.on('close', abortProcess);
 
     try {

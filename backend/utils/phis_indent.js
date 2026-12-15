@@ -1,5 +1,34 @@
 import { chromium } from 'playwright';
 
+const LOADING_SELECTOR = 'div.z-loading:visible, div.z-apply-loading:visible';
+
+/**
+ * Waits for any visible ZK loading indicator to finish.
+ * Returns immediately if no loading indicator is currently visible.
+ * @param {import('playwright').Page} page
+ * @param {number} [timeoutMs=45000]
+ * @returns {Promise<boolean>}
+ */
+async function waitForLoadingToFinish(page, timeoutMs = 45000) {
+    const deadline = Date.now() + timeoutMs;
+    const loadingLocator = page.locator(LOADING_SELECTOR).first();
+
+    while (await loadingLocator.isVisible()) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+            return false;
+        }
+        try {
+            await loadingLocator.waitFor({ state: 'hidden', timeout: remaining });
+        } catch {
+            return !(await loadingLocator.isVisible());
+        }
+        await page.waitForTimeout(150);
+    }
+
+    return true;
+}
+
 /**
  * Waits after login submission for either the PhIS Inventory menu (success)
  * or the invalid credentials error banner (failure).
@@ -26,6 +55,544 @@ async function waitForPhisLoginOutcome(page) {
 }
 
 /**
+ * Inspects visible PhIS ZK DOM features to identify the current UI stage.
+ * Ordered from highest-priority modal/popup layer down to underlying views.
+ * @param {import('playwright').Page} page
+ * @returns {Promise<{
+ *   stage: string,
+ *   message?: string,
+ *   hasYes?: boolean,
+ *   hasNo?: boolean,
+ *   hasOk?: boolean,
+ *   hasDrugResults?: boolean,
+ *   bandboxValue?: string,
+ *   canAddNewItem?: boolean,
+ *   canSaveIndent?: boolean,
+ *   canSendForApproval?: boolean,
+ *   isSaveEnabled?: boolean,
+ *   isSendForApprovalEnabled?: boolean,
+ *   canApprove?: boolean,
+ *   hasIndentNo?: boolean
+ * }>}
+ */
+async function detectPhisPageState(page) {
+    const loadingLocator = page.locator(LOADING_SELECTOR).first();
+    if (await loadingLocator.isVisible()) {
+        return { stage: 'loading' };
+    }
+
+    const modalLocator = page
+        .locator('div.z-window-content:visible:has(div.z-messagebox):has(button.z-messagebox-button)')
+        .last();
+    const hasModalBox = await modalLocator.isVisible();
+    const hasStrayMsgBtn = hasModalBox || (await page.locator('button.z-messagebox-button:visible').first().isVisible());
+
+    if (hasStrayMsgBtn) {
+        const msgBoxContainer = hasModalBox ? modalLocator : page;
+        const hasYes = await msgBoxContainer.locator('button.z-messagebox-button:has-text("Yes"):visible').last().isVisible();
+        const hasNo = await msgBoxContainer.locator('button.z-messagebox-button:has-text("No"):visible').last().isVisible();
+        const hasOk = await msgBoxContainer.locator('button.z-messagebox-button:has-text("OK"):visible').last().isVisible();
+        const msgLocator = msgBoxContainer.locator('div.z-messagebox:visible').last();
+        const message = (await msgLocator.isVisible())
+            ? ((await msgLocator.textContent().catch(() => '')) || '').trim()
+            : '';
+
+        if (hasModalBox || hasYes || hasNo || hasOk) {
+            return { stage: 'messagebox', message, hasYes, hasNo, hasOk };
+        }
+    }
+
+    const drugCodeInput = page.locator('input[name="drugCode"]:visible').last();
+    if (await drugCodeInput.isVisible()) {
+        const hasDrugResults = await page.locator('div.z-listbox-body table tr.z-listitem:visible').first().isVisible();
+        return { stage: 'add_item_search_popup', hasDrugResults };
+    }
+
+    const bandboxInput = page.locator('span[_comp="bandbox_DrugNonDrug"] input.z-bandbox-input:visible').first();
+    const addItemSaveBtn = page.locator('button[_comp="button_IndentAddItem_Save"]:visible').first();
+    if ((await bandboxInput.isVisible()) || (await addItemSaveBtn.isVisible())) {
+        const bandboxValue = (await bandboxInput.isVisible())
+            ? ((await bandboxInput.inputValue().catch(() => '')) || '').trim()
+            : '';
+        return { stage: 'add_item_form', bandboxValue };
+    }
+
+    const approveBtn = page.locator('button[_comp="button_IndentApprovalDialog_btnApprove"]:visible').first();
+    if (await approveBtn.isVisible()) {
+        const canApprove = await approveBtn.isEnabled().catch(() => false);
+        if (canApprove) {
+            return { stage: 'approval_dialog', canApprove: true };
+        }
+    }
+
+    const indentNoInput = page.locator('input[_comp="tb_IndentApprovalDialog_IndentNo"]:visible').first();
+    if (await indentNoInput.isVisible()) {
+        return { stage: 'approval_complete', hasIndentNo: true };
+    }
+
+    const addNewItemBtn = page.locator('button[_comp="button_IndentDialog_AddNewItem"]:visible').first();
+    const saveIndentBtn = page.locator('button[_comp="button_IndentDialog_Save"]:visible').first();
+    const sendForApprovalBtn = page.locator('button[_comp="button_IndentDialog_SendForApproval"]:visible').first();
+    const canAddNewItem = await addNewItemBtn.isVisible();
+    const canSaveIndent = await saveIndentBtn.isVisible();
+    const canSendForApproval = await sendForApprovalBtn.isVisible();
+    if (canAddNewItem || canSaveIndent || canSendForApproval) {
+        return {
+            stage: 'indent_dialog',
+            canAddNewItem,
+            canSaveIndent,
+            canSendForApproval,
+            isSaveEnabled: canSaveIndent ? await saveIndentBtn.isEnabled().catch(() => false) : false,
+            isSendForApprovalEnabled: canSendForApproval ? await sendForApprovalBtn.isEnabled().catch(() => false) : false
+        };
+    }
+
+    if (await page.locator('button[_comp="button_IndentList_NewList"]:visible').first().isVisible()) {
+        return { stage: 'indent_list' };
+    }
+
+    if (
+        (await page.locator('span.z-treecell-text:has-text(" Intra Facility (Sent)"):visible').first().isVisible()) ||
+        (await page.locator('span.z-treecell-text:has-text(" Inventory"):visible').first().isVisible())
+    ) {
+        return { stage: 'dashboard_menu' };
+    }
+
+    if (
+        (await page.locator('input[name="j_username"]:visible').first().isVisible()) ||
+        (await page.locator('#btnLogin:visible').first().isVisible())
+    ) {
+        return { stage: 'login_page' };
+    }
+
+    return { stage: 'unknown' };
+}
+
+/**
+ * Resolves a single currently-visible ZK messagebox.
+ * @param {import('playwright').Page} page
+ * @param {Awaited<ReturnType<typeof detectPhisPageState>>} state
+ * @param {{
+ *   item?: { item_code: string, item_name?: string } | null,
+ *   logCallback?: Function,
+ *   skippedItems?: Array,
+ *   mode?: 'post_save' | 'recovery',
+ *   postYesWaitMs?: number,
+ *   postOkWaitMs?: number
+ * }} [options]
+ * @returns {Promise<{ handled: boolean, skipped: boolean, alertMessage?: string }>}
+ */
+async function handleActiveMessagebox(page, state, options = {}) {
+    const {
+        item = null,
+        logCallback = console.log,
+        skippedItems = [],
+        mode = 'post_save',
+        postYesWaitMs = 1500,
+        postOkWaitMs = 600,
+        loadingTimeoutMs = 45000
+    } = options;
+
+    const modalLocator = page
+        .locator('div.z-window-content:visible:has(div.z-messagebox):has(button.z-messagebox-button)')
+        .last();
+    const container = (await modalLocator.isVisible()) ? modalLocator : page;
+    const message = state.message || '';
+    const itemLabel = item
+        ? `${item.item_code}${item.item_name ? ` (${item.item_name})` : ''}`
+        : 'Unknown item';
+
+    const yesButton = container.locator('button.z-messagebox-button:has-text("Yes"):visible').last();
+    if (await yesButton.isVisible()) {
+        if (message.includes('CONF7296') || message.toLowerCase().includes('minimum indent quantity')) {
+            logCallback(`Item ${itemLabel} - Warning: Indent Quantity is smaller than Minimum Indent Quantity. Proceeding.`);
+            await yesButton.click();
+            await page.waitForTimeout(postYesWaitMs);
+            await waitForLoadingToFinish(page, loadingTimeoutMs);
+            return { handled: true, skipped: false };
+        }
+        if (mode === 'recovery') {
+            const noButton = container.locator('button.z-messagebox-button:has-text("No"):visible').last();
+            if (await noButton.isVisible()) {
+                logCallback(`Warning: Canceling lingering confirmation dialog "${message}" to recover.`);
+                await noButton.click();
+                await page.waitForTimeout(postOkWaitMs);
+                await waitForLoadingToFinish(page, loadingTimeoutMs);
+                return { handled: true, skipped: false };
+            }
+        }
+        return { handled: false, skipped: false };
+    }
+
+    const okButton = container.locator('button.z-messagebox-button:has-text("OK"):visible').last();
+    if (await okButton.isVisible()) {
+        if (message.includes('cannot be greater than')) {
+            if (item) {
+                logCallback(`Skipping item due to error: ${itemLabel} - Exceeds max storage quantity`);
+                skippedItems.push({ item_code: item.item_code, item_name: item.item_name, reason: 'Exceeds max storage quantity' });
+            } else {
+                logCallback(`Warning: Dismissing max storage quantity error dialog.`);
+            }
+            await okButton.click();
+            await page.waitForTimeout(postOkWaitMs);
+            await waitForLoadingToFinish(page, loadingTimeoutMs);
+            return { handled: true, skipped: Boolean(item) };
+        }
+        if (message.includes('back order quantities')) {
+            logCallback(`Item ${itemLabel} - Warning: Still have back order quantities. Proceeding.`);
+            await okButton.click();
+            await page.waitForTimeout(postOkWaitMs);
+            await waitForLoadingToFinish(page, loadingTimeoutMs);
+            return { handled: true, skipped: false };
+        }
+        if (/\b(success|successfully|saved)\b/i.test(message)) {
+            await okButton.click();
+            await page.waitForTimeout(postOkWaitMs);
+            await waitForLoadingToFinish(page, loadingTimeoutMs);
+            return { handled: true, skipped: false };
+        }
+        if (mode === 'post_save') {
+            if (item) {
+                logCallback(`Skipping item due to error: ${itemLabel} - ${message || 'Unexpected PhIS alert'}`);
+                skippedItems.push({ item_code: item.item_code, item_name: item.item_name, reason: message || 'Unexpected PhIS alert' });
+            } else {
+                logCallback(`Warning: Dismissing unexpected alert "${message}".`);
+            }
+            await okButton.click();
+            await page.waitForTimeout(postOkWaitMs);
+            await waitForLoadingToFinish(page, loadingTimeoutMs);
+            return { handled: true, skipped: Boolean(item), alertMessage: message };
+        }
+        logCallback(`Warning: Dismissing unexpected dialog "${message}" to recover.`);
+        await okButton.click();
+        await page.waitForTimeout(postOkWaitMs);
+        await waitForLoadingToFinish(page, loadingTimeoutMs);
+        return { handled: true, skipped: false, alertMessage: message };
+    }
+
+    return { handled: false, skipped: false };
+}
+
+/**
+ * Handles optional ZK confirmation/warning/error messageboxes after clicking Yes on item save.
+ * @param {import('playwright').Page} page
+ * @param {{ item_code: string, item_name?: string }} item
+ * @param {{ logCallback?: Function, skippedItems?: Array, postYesWaitMs?: number, postOkWaitMs?: number, loadingTimeoutMs?: number }} [options]
+ * @returns {Promise<{ skipped: boolean }>}
+ */
+async function handleAddItemSaveDialogs(page, item, options = {}) {
+    const maxDialogs = 5;
+    const loadingTimeoutMs = options.loadingTimeoutMs ?? 45000;
+
+    for (let step = 0; step < maxDialogs; step++) {
+        await waitForLoadingToFinish(page, loadingTimeoutMs);
+        const state = await detectPhisPageState(page);
+        if (state.stage === 'loading') {
+            continue;
+        }
+        if (state.stage !== 'messagebox') {
+            break;
+        }
+        const result = await handleActiveMessagebox(page, state, {
+            ...options,
+            item,
+            mode: 'post_save',
+            loadingTimeoutMs
+        });
+        if (result.skipped) {
+            return { skipped: true };
+        }
+        if (!result.handled) {
+            break;
+        }
+    }
+
+    return { skipped: false };
+}
+
+/**
+ * Selects the outpatient substore if not yet selected on the Indent dialog, then opens Add Item.
+ * @param {import('playwright').Page} page
+ */
+async function openAddItemFromIndentDialog(page) {
+    await waitForLoadingToFinish(page);
+    const substoreInput = page.locator('span[_comp="combox_IndentDialog_SendIndentTo"] input:visible').first();
+    if (await substoreInput.isVisible()) {
+        const currentSubstore = ((await substoreInput.inputValue().catch(() => '')) || '').trim();
+        if (!currentSubstore.includes('OUTPATIENT PHARMACY SUBSTORE')) {
+            const substoreBtn = page.locator('span[_comp="combox_IndentDialog_SendIndentTo"] a.z-combobox-button:visible').first();
+            if (await substoreBtn.isVisible()) {
+                await substoreBtn.click();
+            } else {
+                await substoreInput.click({ force: true });
+            }
+            const substoreItemSelector = 'li.z-comboitem:has-text("OUTPATIENT PHARMACY SUBSTORE")';
+            await page.waitForSelector(substoreItemSelector, { timeout: 25000 });
+            await page.click(substoreItemSelector);
+            await waitForLoadingToFinish(page);
+        }
+    }
+
+    await page.waitForSelector('button[_comp="button_IndentDialog_AddNewItem"]', { timeout: 25000 });
+    await page.click('button[_comp="button_IndentDialog_AddNewItem"]');
+    await waitForLoadingToFinish(page);
+}
+
+/**
+ * Navigates the PhIS tree menu to Intra Facility (Sent) when starting from the dashboard menu.
+ * @param {import('playwright').Page} page
+ */
+async function navigateToIntraFacilitySent(page) {
+    const targetSelector = 'span.z-treecell-text:has-text(" Intra Facility (Sent)")';
+    const targetMenu = page.locator(`${targetSelector}:visible`).first();
+    if (!(await targetMenu.isVisible())) {
+        const steps = [
+            'span.z-treecell-text:has-text(" Inventory")',
+            'span.z-treecell-text:has-text(" Inventory Management")',
+            'span.z-treecell-text:has-text(" Distribution")',
+            'span.z-treecell-text:has-text(" Indent")'
+        ];
+        for (const selector of steps) {
+            if (await targetMenu.isVisible()) {
+                break;
+            }
+            await waitForLoadingToFinish(page);
+            const node = page.locator(selector).first();
+            await node.waitFor({ state: 'visible', timeout: 20000 });
+            await node.dblclick();
+            await page.waitForTimeout(300);
+            await waitForLoadingToFinish(page);
+        }
+    }
+    await page.waitForSelector(targetSelector, { timeout: 25000 });
+    await page.click(targetSelector);
+    await waitForLoadingToFinish(page);
+}
+
+/**
+ * Closes an open drug search bandbox popup without closing the parent Add Item window.
+ * @param {import('playwright').Page} page
+ */
+async function closeDrugSearchPopup(page) {
+    const drugCodeInput = page.locator('input[name="drugCode"]:visible').last();
+    if (!(await drugCodeInput.isVisible())) {
+        return;
+    }
+    const bandboxBtn = page.locator('span[_comp="bandbox_DrugNonDrug"] a.z-bandbox-button:visible').first();
+    if (await bandboxBtn.isVisible()) {
+        await bandboxBtn.click().catch(() => {});
+        await page.waitForTimeout(400);
+    }
+    if (await drugCodeInput.isVisible()) {
+        await drugCodeInput.press('Escape').catch(() => {});
+        await page.waitForTimeout(400);
+    }
+}
+
+/**
+ * Focuses the PhIS drugCode search input, enters the code, and verifies the value persists
+ * before submitting Enter (preventing empty searches if ZK resets the field on popup open).
+ * @param {import('playwright').Page} page
+ * @param {import('playwright').Locator} drugCodeInput
+ * @param {string} itemCode
+ * @param {{ settleMs?: number, typeDelayMs?: number, loadingTimeoutMs?: number }} [options]
+ */
+async function fillAndVerifyDrugCode(page, drugCodeInput, itemCode, options = {}) {
+    const expected = String(itemCode).trim();
+    const settleMs = options.settleMs ?? 400;
+    const typeDelayMs = options.typeDelayMs ?? 15;
+    const loadingTimeoutMs = options.loadingTimeoutMs ?? 45000;
+
+    await waitForLoadingToFinish(page, loadingTimeoutMs);
+    await page.waitForTimeout(settleMs);
+
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        await waitForLoadingToFinish(page, loadingTimeoutMs);
+        await drugCodeInput.click({ timeout: 10000 });
+        await drugCodeInput.press('Control+A').catch(() => {});
+        await drugCodeInput.press('Backspace').catch(() => {});
+        await drugCodeInput.pressSequentially(expected, { delay: typeDelayMs });
+        await page.waitForTimeout(settleMs);
+
+        const actual = ((await drugCodeInput.inputValue().catch(() => '')) || '').trim();
+        if (actual === expected) {
+            return;
+        }
+
+        await drugCodeInput.fill(expected, { timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(settleMs);
+        const afterFill = ((await drugCodeInput.inputValue().catch(() => '')) || '').trim();
+        if (afterFill === expected) {
+            return;
+        }
+    }
+
+    throw new Error(`Failed to populate drugCode input with "${expected}"`);
+}
+
+/**
+ * Inspects current page features and restores execution back to the Add Item form (bandbox ready).
+ * @param {import('playwright').Page} page
+ * @param {{
+ *   logCallback?: Function,
+ *   skippedItems?: Array,
+ *   attributedItem?: { item_code: string, item_name?: string } | null,
+ *   onClearAttributedItem?: Function,
+ *   postYesWaitMs?: number,
+ *   postOkWaitMs?: number,
+ *   stepWaitMs?: number,
+ *   loadingTimeoutMs?: number,
+ *   maxLoadingWaits?: number
+ * }} [options]
+ * @returns {Promise<{ ready: boolean, skippedLastItem: boolean, lastStage: string }>}
+ */
+async function recoverToAddItemForm(page, options = {}) {
+    const {
+        logCallback = console.log,
+        skippedItems = [],
+        attributedItem = null,
+        onClearAttributedItem = null,
+        postYesWaitMs = 1500,
+        postOkWaitMs = 600,
+        stepWaitMs = 1000,
+        loadingTimeoutMs = 45000,
+        maxLoadingWaits = 2
+    } = options;
+
+    const maxSteps = 8;
+    let loadingWaits = 0;
+    let skippedLastItem = false;
+    let lastStage = 'unknown';
+
+    for (let step = 0; step < maxSteps; step++) {
+        await waitForLoadingToFinish(page, loadingTimeoutMs);
+        const state = await detectPhisPageState(page);
+        lastStage = state.stage;
+
+        if (state.stage === 'loading') {
+            if (loadingWaits < maxLoadingWaits) {
+                loadingWaits++;
+                step--;
+                await page.waitForTimeout(500);
+                continue;
+            }
+            break;
+        }
+
+        if (state.stage === 'add_item_form') {
+            return { ready: true, skippedLastItem, lastStage };
+        }
+
+        if (state.stage === 'messagebox') {
+            const result = await handleActiveMessagebox(page, state, {
+                item: attributedItem,
+                logCallback,
+                skippedItems,
+                mode: 'recovery',
+                postYesWaitMs,
+                postOkWaitMs,
+                loadingTimeoutMs
+            });
+            if (result.skipped) {
+                skippedLastItem = true;
+                if (onClearAttributedItem) {
+                    onClearAttributedItem();
+                }
+            }
+            if (!result.handled) {
+                await page.waitForTimeout(stepWaitMs);
+            }
+            continue;
+        }
+
+        if (state.stage === 'add_item_search_popup') {
+            logCallback("Recovering: closing open drug search popup to return to Add Item form.");
+            await closeDrugSearchPopup(page);
+            continue;
+        }
+
+        if (state.stage === 'indent_dialog') {
+            logCallback("Recovering: Add Item window was closed. Reopening Add Item form...");
+            await openAddItemFromIndentDialog(page);
+            await page.waitForTimeout(stepWaitMs);
+            continue;
+        }
+
+        if (state.stage === 'indent_list') {
+            logCallback("Recovering: Returned to Indent List. Opening new indent dialog...");
+            await page.click('button[_comp="button_IndentList_NewList"]');
+            await waitForLoadingToFinish(page, loadingTimeoutMs);
+            await page.waitForTimeout(stepWaitMs);
+            continue;
+        }
+
+        if (state.stage === 'dashboard_menu') {
+            logCallback("Recovering: On PhIS menu. Navigating back to Intra Facility (Sent)...");
+            await navigateToIntraFacilitySent(page);
+            await page.waitForTimeout(stepWaitMs);
+            continue;
+        }
+
+        if (state.stage === 'login_page') {
+            throw new Error('PhIS session ended or returned to login page.');
+        }
+
+        if (state.stage === 'approval_dialog' || state.stage === 'approval_complete') {
+            break;
+        }
+
+        await page.waitForTimeout(stepWaitMs);
+    }
+
+    return { ready: false, skippedLastItem, lastStage };
+}
+
+/**
+ * Clicks a workflow button (Save / SendForApproval / Approve) and confirms resulting Yes/OK messageboxes.
+ * @param {import('playwright').Page} page
+ * @param {string} buttonSelector
+ * @param {{ logCallback?: Function, loadingTimeoutMs?: number }} [options]
+ */
+async function clickActionAndConfirmDialogs(page, buttonSelector, options = {}) {
+    const logCallback = options.logCallback || console.log;
+    const loadingTimeoutMs = options.loadingTimeoutMs ?? 45000;
+    await waitForLoadingToFinish(page, loadingTimeoutMs);
+    await page.waitForSelector(buttonSelector, { timeout: 30000 });
+    await page.click(buttonSelector);
+    await page.waitForTimeout(800);
+    await waitForLoadingToFinish(page, loadingTimeoutMs);
+
+    for (let step = 0; step < 5; step++) {
+        await waitForLoadingToFinish(page, loadingTimeoutMs);
+        let state = await detectPhisPageState(page);
+        if (state.stage !== 'messagebox') {
+            await page.locator('button.z-messagebox-button:visible').first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+            await waitForLoadingToFinish(page, loadingTimeoutMs);
+            state = await detectPhisPageState(page);
+        }
+        if (state.stage !== 'messagebox') {
+            break;
+        }
+        if (state.hasYes) {
+            await page.locator('button.z-messagebox-button:has-text("Yes"):visible').last().click();
+            await page.waitForTimeout(1000);
+            await waitForLoadingToFinish(page, loadingTimeoutMs);
+            continue;
+        }
+        if (state.hasOk) {
+            if (state.message && /\b(error|failed|cannot|invalid|please)\b/i.test(state.message)) {
+                logCallback(`Warning during PhIS confirmation: ${state.message}`);
+            }
+            await page.locator('button.z-messagebox-button:has-text("OK"):visible').last().click();
+            await page.waitForTimeout(800);
+            await waitForLoadingToFinish(page, loadingTimeoutMs);
+            break;
+        }
+        break;
+    }
+}
+
+/**
  * Automates the PhIS Indent process.
  * @param {Array} items - Array of items to indent { item_code, requested_qty }
  * @param {Object} options - Options { headless, logCallback }
@@ -41,7 +608,7 @@ async function runPhisIndent(items, options = {}) {
 
     try {
         logCallback("Opening PhIS...");
-        await page.goto('http://10.77.232.70:8080/iphis/login.zul');
+        await page.goto('http://10.77.232.70:8080/iphis/login.zul', { timeout: 60000 });
 
         logCallback("Waiting for login...");
         if (options.username && options.password) {
@@ -101,52 +668,21 @@ async function runPhisIndent(items, options = {}) {
             logCallback("Login successful. Navigating to Intra Facility (Sent)...");
         }
 
-        // double click menu Inventory
-        await page.dblclick('span.z-treecell-text:has-text(" Inventory")');
-        await page.waitForTimeout(500);
-
-        // dblclick menu Inventory Management
-        await page.dblclick('span.z-treecell-text:has-text(" Inventory Management")');
-        await page.waitForTimeout(500);
-
-        // dblclick menu Distribution
-        await page.dblclick('span.z-treecell-text:has-text(" Distribution")');
-        await page.waitForTimeout(500);
-
-        // dblclick menu Indent
-        await page.dblclick('span.z-treecell-text:has-text(" Indent")');
-        await page.waitForTimeout(500);
-
-        // click menu Intra Facility (Sent)
-        await page.click('span.z-treecell-text:has-text(" Intra Facility (Sent)")');
+        await navigateToIntraFacilitySent(page);
 
         logCallback("Creating new indent...");
 
         // click button "[+]"
-        await page.waitForSelector('button[_comp="button_IndentList_NewList"]');
+        await page.waitForSelector('button[_comp="button_IndentList_NewList"]', { timeout: 30000 });
         await page.click('button[_comp="button_IndentList_NewList"]');
-
-        // click on selector combox_IndentDialog_SendIndentTo dropdown
-        const substoreBtn = await page.$('span[_comp="combox_IndentDialog_SendIndentTo"] a.z-combobox-button');
-        if (substoreBtn) {
-            await substoreBtn.click();
-        } else {
-            await page.waitForSelector('span[_comp="combox_IndentDialog_SendIndentTo"] input');
-            await page.click('span[_comp="combox_IndentDialog_SendIndentTo"] input', { force: true });
-        }
-
-        // click on the list item OUTPATIENT PHARMACY SUBSTORE
-        const substoreItemSelector = 'li.z-comboitem:has-text("OUTPATIENT PHARMACY SUBSTORE")';
-        await page.waitForSelector(substoreItemSelector);
-        await page.click(substoreItemSelector);
+        await waitForLoadingToFinish(page);
 
         logCallback("Starting to add items");
-
-        // click "Add Item"
-        await page.waitForSelector('button[_comp="button_IndentDialog_AddNewItem"]');
-        await page.click('button[_comp="button_IndentDialog_AddNewItem"]');
+        await openAddItemFromIndentDialog(page);
 
         const skippedItems = [];
+        let lastSubmittedItem = null;
+        const maxItemAttempts = 3;
 
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
@@ -160,141 +696,261 @@ async function runPhisIndent(items, options = {}) {
             const nameDisplay = item_name ? ` (${item_name})` : '';
             logCallback(`Adding item ${i + 1}/${items.length}: Code ${item_code}${nameDisplay}, Qty ${requested_qty}`);
 
-            // wait for a while and click selector bandbox_DrugNonDrug
-            await page.waitForTimeout(1000);
-            await page.click('span[_comp="bandbox_DrugNonDrug"] input.z-bandbox-input');
+            let itemDone = false;
+            let lastError = null;
 
-            await page.waitForTimeout(1000);
+            for (let attempt = 1; attempt <= maxItemAttempts; attempt++) {
+                let saveConfirmed = false;
 
-            // input drug code here
-            await page.waitForSelector('input[name="drugCode"]');
-            await page.fill('input[name="drugCode"]', item_code);
-            await page.waitForTimeout(1000);
+                try {
+                    const recovery = await recoverToAddItemForm(page, {
+                        logCallback,
+                        skippedItems,
+                        attributedItem: lastSubmittedItem,
+                        onClearAttributedItem: () => { lastSubmittedItem = null; }
+                    });
+                    if (!recovery.ready) {
+                        throw new Error(`Unable to reach Add Item form (stuck at stage: ${recovery.lastStage})`);
+                    }
+                    lastSubmittedItem = null;
 
-            // click btn "Search" or kbd press "Enter"
-            await page.keyboard.press('Enter');
+                    // wait for any loading to clear and click selector bandbox_DrugNonDrug
+                    const drugCodeInput = page.locator('input[name="drugCode"]:visible').last();
+                    if (!(await drugCodeInput.isVisible())) {
+                        await waitForLoadingToFinish(page);
+                        await page.waitForTimeout(300);
+                        await page.locator('span[_comp="bandbox_DrugNonDrug"] input.z-bandbox-input:visible').first().click({ timeout: 20000 });
+                        await drugCodeInput.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {});
 
-            // wait for results to load
-            await page.waitForTimeout(1000);
+                        if (!(await drugCodeInput.isVisible())) {
+                            await waitForLoadingToFinish(page);
+                            if (!(await drugCodeInput.isVisible())) {
+                                const bandboxBtn = page.locator('span[_comp="bandbox_DrugNonDrug"] a.z-bandbox-button:visible').first();
+                                if (await bandboxBtn.isVisible()) {
+                                    await bandboxBtn.click().catch(() => {});
+                                }
+                                await drugCodeInput.waitFor({ state: 'visible', timeout: 25000 });
+                            }
+                        }
+                    }
 
-            // dblclick on item from list (that has same code as entered previously)
-            const rowSelector = `div.z-listbox-body table tr.z-listitem:has(div.z-listcell-content:has-text("${item_code}"))`;
-            try {
-                await page.waitForSelector(rowSelector, { timeout: 15000 });
-                await page.dblclick(rowSelector);
-            } catch (e) {
-                logCallback(`Skipping item due to error: ${item_code} ${item_name ? `(${item_name})` : ''} - Item not found or unable to be searched`);
-                skippedItems.push({ item_code, item_name, reason: "Item not found or search yielded no results" });
+                    // input drug code here and verify it persisted before pressing Enter
+                    await fillAndVerifyDrugCode(page, drugCodeInput, item_code);
 
-                // press escape to close the bandbox/search popup and reset for the next item
-                await page.keyboard.press('Escape');
-                await page.waitForTimeout(1000);
-                continue;
+                    // click btn "Search" or kbd press "Enter"
+                    await drugCodeInput.press('Enter');
+
+                    // wait for search request / loading indicator to finish
+                    await page.waitForTimeout(400);
+                    await waitForLoadingToFinish(page);
+
+                    // dblclick on item from list (that has same code as entered previously)
+                    const rowSelector = `div.z-listbox-body table tr.z-listitem:has(div.z-listcell-content:has-text("${item_code}"))`;
+                    try {
+                        await page.waitForSelector(rowSelector, { timeout: 25000 });
+                        await page.locator(rowSelector).first().dblclick({ timeout: 15000 });
+                    } catch (e) {
+                        await waitForLoadingToFinish(page);
+                        const searchState = await detectPhisPageState(page);
+                        if (searchState.stage === 'add_item_search_popup') {
+                            const currentCode = ((await drugCodeInput.inputValue().catch(() => '')) || '').trim();
+                            if (currentCode !== String(item_code).trim()) {
+                                throw new Error(`Drug search input changed or cleared ("${currentCode}") before search completed`);
+                            }
+                            logCallback(`Skipping item due to error: ${item_code}${nameDisplay} - Item not found or unable to be searched`);
+                            skippedItems.push({ item_code, item_name, reason: "Item not found or search yielded no results" });
+                            await closeDrugSearchPopup(page);
+                            await page.waitForTimeout(400);
+                            itemDone = true;
+                            break;
+                        }
+                        throw new Error(`Search popup interrupted (stage: ${searchState.stage})`);
+                    }
+
+                    // wait for popup to close and server to finish populating item details
+                    await drugCodeInput.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
+                    await waitForLoadingToFinish(page);
+                    await page.waitForTimeout(1000);
+
+                    // check if selecting the item triggered a messagebox or left the popup open
+                    const afterSelectState = await detectPhisPageState(page);
+                    if (afterSelectState.stage === 'messagebox') {
+                        const { skipped } = await handleAddItemSaveDialogs(page, item, { logCallback, skippedItems });
+                        if (skipped) {
+                            itemDone = true;
+                            break;
+                        }
+                    } else if (afterSelectState.stage === 'add_item_search_popup') {
+                        const rowLocator = page.locator(rowSelector).first();
+                        if (await rowLocator.isVisible()) {
+                            await rowLocator.dblclick({ timeout: 15000 });
+                            await drugCodeInput.waitFor({ state: 'hidden', timeout: 10000 }).catch(() => {});
+                            await waitForLoadingToFinish(page);
+                            await page.waitForTimeout(1000);
+                        } else {
+                            throw new Error('Drug search popup remained open after selection');
+                        }
+                    }
+
+                    // input/replace the indent qty
+                    const qtyInput = page.locator('input[_comp="lb_IndentAddItem_ItemQty"]:visible').first();
+                    await qtyInput.waitFor({ state: 'visible', timeout: 20000 });
+                    await qtyInput.click();
+                    await page.keyboard.press('Control+A');
+                    await page.keyboard.press('Backspace');
+                    await page.keyboard.type(requested_qty.toString());
+                    await page.waitForTimeout(400);
+
+                    // click on save button
+                    await page.locator('button[_comp="button_IndentAddItem_Save"]:visible').first().click({ timeout: 20000 });
+                    await page.waitForTimeout(400);
+                    await waitForLoadingToFinish(page);
+
+                    // wait for either Yes confirmation or direct OK alert
+                    const yesBtn = page.locator('button.z-messagebox-button:has-text("Yes"):visible').last();
+                    const okBtn = page.locator('button.z-messagebox-button:has-text("OK"):visible').last();
+                    await yesBtn.or(okBtn).first().waitFor({ state: 'visible', timeout: 25000 });
+
+                    if (await yesBtn.isVisible()) {
+                        await yesBtn.click();
+                        saveConfirmed = true;
+                        lastSubmittedItem = item;
+
+                        // wait for save request and any loading indicator to register before proceeding
+                        await page.waitForTimeout(1500);
+                        await waitForLoadingToFinish(page);
+                    }
+
+                    // check for post-save confirmations (e.g. CONF7296 minimum indent qty), max storage errors, or back order warnings
+                    await handleAddItemSaveDialogs(page, item, { logCallback, skippedItems });
+                    itemDone = true;
+                    break;
+                } catch (e) {
+                    if (options.isAborted) {
+                        throw e;
+                    }
+                    lastError = e;
+                    if (saveConfirmed) {
+                        await waitForLoadingToFinish(page, 15000).catch(() => {});
+                    }
+                    const currentState = await detectPhisPageState(page).catch(() => ({ stage: 'unknown' }));
+                    if (currentState.stage === 'login_page') {
+                        throw new Error('PhIS session ended or returned to login page.');
+                    }
+                    if (saveConfirmed) {
+                        if (currentState.stage === 'messagebox') {
+                            await handleAddItemSaveDialogs(page, item, { logCallback, skippedItems }).catch(() => {});
+                            itemDone = true;
+                            break;
+                        }
+                        if (currentState.stage === 'add_item_form' && currentState.bandboxValue === '') {
+                            logCallback(`Item ${item_code}${nameDisplay} - Save registered after delay. Continuing.`);
+                            itemDone = true;
+                            break;
+                        }
+                    }
+
+                    const shortErr = (e?.message || String(e)).split('\n')[0];
+                    logCallback(`Item ${item_code}${nameDisplay} - Interrupted at stage "${currentState.stage}" (${shortErr}). Recovering (attempt ${attempt}/${maxItemAttempts})...`);
+                    await page.waitForTimeout(1000);
+                }
             }
 
-            // wait for the item details to load from the server and populate the default values
-            await page.waitForTimeout(1500);
-
-            // input/replace the indent qty
-            await page.waitForSelector('input[_comp="lb_IndentAddItem_ItemQty"]');
-            await page.click('input[_comp="lb_IndentAddItem_ItemQty"]');
-            await page.keyboard.press('Control+A');
-            await page.keyboard.press('Backspace');
-            await page.keyboard.type(requested_qty.toString());
-            await page.waitForTimeout(1000);
-
-            // click on save button
-            await page.click('button[_comp="button_IndentAddItem_Save"]');
-            await page.waitForTimeout(1000);
-
-            // click on yes confirmation
-            await page.waitForSelector('button.z-messagebox-button:has-text("Yes")');
-            await page.click('button.z-messagebox-button:has-text("Yes")');
-
-            // wait a bit for save to register before proceeding to next item
-            await page.waitForTimeout(2000);
-
-            // check if there is an error message about max storage quantity or back order warning
-            try {
-                // look for an OK button in a messagebox, which might indicate an error or warning
-                const okButtonSelector = 'button.z-messagebox-button:has-text("OK")';
-                const okButton = await page.$(okButtonSelector);
-                if (okButton) {
-                    const errorMsgSelector = 'div.z-messagebox span.z-label';
-                    const errorMsg = await page.$eval(errorMsgSelector, el => el.textContent).catch(() => "");
-                    if (errorMsg && errorMsg.includes("cannot be greater than")) {
-                        logCallback(`Skipping item due to error: ${item_code} ${item_name ? `(${item_name})` : ''} - Exceeds max storage quantity`);
-                        skippedItems.push({ item_code, item_name, reason: "Exceeds max storage quantity" });
-                        await page.click(okButtonSelector);
-                        await page.waitForTimeout(1000);
-                        continue;
-                    } else if (errorMsg && errorMsg.includes("back order quantities")) {
-                        logCallback(`Item ${item_code} ${item_name ? `(${item_name})` : ''} - Warning: Still have back order quantities. Proceeding.`);
-                        await page.click(okButtonSelector);
-                        await page.waitForTimeout(1000);
-                    }
-                }
-            } catch (e) {
-                // ignore if error handling fails, just proceed
+            if (!itemDone) {
+                const shortErr = (lastError?.message || 'Failed after recovery attempts').split('\n')[0];
+                logCallback(`Skipping item due to error: ${item_code}${nameDisplay} - ${shortErr}`);
+                skippedItems.push({
+                    item_code,
+                    item_name,
+                    reason: shortErr
+                });
+                await recoverToAddItemForm(page, {
+                    logCallback,
+                    skippedItems,
+                    attributedItem: lastSubmittedItem,
+                    onClearAttributedItem: () => { lastSubmittedItem = null; }
+                }).catch(() => {});
             }
         }
 
         logCallback("Finished adding all items. Closing the window...");
-        await page.waitForTimeout(1000);
+        await page.waitForTimeout(500);
+        await waitForLoadingToFinish(page);
 
-        // after finishing click on X button
-        await page.waitForSelector('button[_comp="button_IndentAddItem_btnClose"]');
-        await page.click('button[_comp="button_IndentAddItem_btnClose"]');
+        // Clear any trailing post-save messagebox (e.g. slow CONF7296/back order) before checking stage
+        for (let step = 0; step < 5; step++) {
+            await waitForLoadingToFinish(page);
+            const postLoopState = await detectPhisPageState(page);
+            if (postLoopState.stage === 'messagebox') {
+                const res = await handleActiveMessagebox(page, postLoopState, {
+                    item: lastSubmittedItem,
+                    logCallback,
+                    skippedItems,
+                    mode: 'recovery'
+                });
+                if (res.skipped) {
+                    lastSubmittedItem = null;
+                }
+                if (!res.handled) {
+                    break;
+                }
+                continue;
+            }
+            if (postLoopState.stage === 'add_item_search_popup') {
+                await closeDrugSearchPopup(page);
+                continue;
+            }
+            break;
+        }
 
-        logCallback("Saving the indent record...");
+        // after finishing click on X button if Add Item dialog is still open
+        await waitForLoadingToFinish(page);
+        let stageState = await detectPhisPageState(page);
+        if (stageState.stage === 'add_item_form') {
+            await page.waitForSelector('button[_comp="button_IndentAddItem_btnClose"]', { timeout: 25000 });
+            await page.click('button[_comp="button_IndentAddItem_btnClose"]');
+            await page
+                .locator('button[_comp="button_IndentDialog_Save"]:visible, button[_comp="button_IndentDialog_SendForApproval"]:visible')
+                .first()
+                .waitFor({ state: 'visible', timeout: 25000 })
+                .catch(() => {});
+            await waitForLoadingToFinish(page);
+            await page.waitForTimeout(800);
+            stageState = await detectPhisPageState(page);
+        }
 
-        // click on the main save button
-        await page.waitForTimeout(2000);
-        await page.waitForSelector('button[_comp="button_IndentDialog_Save"]');
-        await page.click('button[_comp="button_IndentDialog_Save"]');
+        if (stageState.stage === 'indent_dialog' && stageState.canSaveIndent && stageState.isSaveEnabled !== false) {
+            logCallback("Saving the indent record...");
+            await clickActionAndConfirmDialogs(page, 'button[_comp="button_IndentDialog_Save"]', { logCallback });
+            await page
+                .locator('button[_comp="button_IndentDialog_SendForApproval"]:visible, button[_comp="button_IndentApprovalDialog_btnApprove"]:visible')
+                .first()
+                .waitFor({ state: 'visible', timeout: 25000 })
+                .catch(() => {});
+            await waitForLoadingToFinish(page);
+            await page.waitForTimeout(800);
+            stageState = await detectPhisPageState(page);
+        }
 
-        // click on confirmation yes
-        await page.waitForSelector('button.z-messagebox-button:has-text("Yes")');
-        await page.click('button.z-messagebox-button:has-text("Yes")');
-        await page.waitForTimeout(1500);
-        // click on confirmation OK
-        await page.waitForSelector('button.z-messagebox-button:has-text("OK")');
-        await page.click('button.z-messagebox-button:has-text("OK")');
+        if (stageState.stage === 'indent_dialog' && stageState.canSendForApproval) {
+            logCallback("Sending for approval...");
+            await clickActionAndConfirmDialogs(page, 'button[_comp="button_IndentDialog_SendForApproval"]', { logCallback });
+            await page
+                .locator('button[_comp="button_IndentApprovalDialog_btnApprove"]:visible, input[_comp="tb_IndentApprovalDialog_IndentNo"]:visible')
+                .first()
+                .waitFor({ state: 'visible', timeout: 30000 })
+                .catch(() => {});
+            await waitForLoadingToFinish(page);
+            await page.waitForTimeout(800);
+            stageState = await detectPhisPageState(page);
+        }
 
-        logCallback("Sending for approval...");
-        await page.waitForTimeout(1500);
-
-        // Click on Send For Approval
-        await page.waitForSelector('button[_comp="button_IndentDialog_SendForApproval"]');
-        await page.click('button[_comp="button_IndentDialog_SendForApproval"]');
-        await page.waitForTimeout(1500);
-
-        // Confirmation: Are you sure want to send this record for approval?
-        await page.waitForSelector('button.z-messagebox-button:has-text("Yes")');
-        await page.click('button.z-messagebox-button:has-text("Yes")');
-        await page.waitForTimeout(1500);
-
-        // Info: Record has been sent for approval successfully
-        await page.waitForSelector('button.z-messagebox-button:has-text("OK")');
-        await page.click('button.z-messagebox-button:has-text("OK")');
-        await page.waitForTimeout(1500);
-
-        logCallback("Approving record...");
-
-        // Click on Approve button
-        await page.waitForSelector('button[_comp="button_IndentApprovalDialog_btnApprove"]');
-        await page.click('button[_comp="button_IndentApprovalDialog_btnApprove"]');
-        await page.waitForTimeout(1500);
-
-        // Confirmation: Are you sure you want to approve the record?
-        await page.waitForSelector('button.z-messagebox-button:has-text("Yes")');
-        await page.click('button.z-messagebox-button:has-text("Yes")');
-        await page.waitForTimeout(1500);
-
-        // Info: Record approved successfully.
-        await page.waitForSelector('button.z-messagebox-button:has-text("OK")');
-        await page.click('button.z-messagebox-button:has-text("OK")');
-        await page.waitForTimeout(2000);
+        if (stageState.stage === 'approval_dialog') {
+            logCallback("Approving record...");
+            await clickActionAndConfirmDialogs(page, 'button[_comp="button_IndentApprovalDialog_btnApprove"]', { logCallback });
+            await waitForLoadingToFinish(page);
+            await page.waitForTimeout(1500);
+        }
 
         logCallback("Retrieving Indent details...");
 
@@ -333,5 +989,10 @@ async function runPhisIndent(items, options = {}) {
 
 export {
     runPhisIndent,
-    waitForPhisLoginOutcome
+    waitForPhisLoginOutcome,
+    waitForLoadingToFinish,
+    detectPhisPageState,
+    handleAddItemSaveDialogs,
+    recoverToAddItemForm,
+    fillAndVerifyDrugCode
 };
