@@ -601,6 +601,30 @@ async function runPhisIndent(items, options = {}) {
     const logCallback = options.logCallback || console.log;
     const headless = options.headless !== undefined ? options.headless : true;
 
+    const itemList = Array.isArray(items) ? items : [];
+    const hasValidItem = itemList.some((entry) => {
+        const code = typeof entry?.item_code === 'string' ? entry.item_code.trim() : entry?.item_code;
+        return Boolean(code) && Number(entry?.requested_qty) > 0;
+    });
+    if (!hasValidItem) {
+        const missingCodeSkipped = itemList
+            .filter((entry) => {
+                const code = typeof entry?.item_code === 'string' ? entry.item_code.trim() : entry?.item_code;
+                return !code && Number(entry?.requested_qty) > 0;
+            })
+            .map((entry) => ({
+                item_code: null,
+                item_name: entry.item_name,
+                requested_qty: entry.requested_qty,
+                reason: `No item code configured (Qty: ${entry.requested_qty})`
+            }));
+        if (missingCodeSkipped.length > 0) {
+            logCallback("JSON_SKIPPED_ITEMS:" + JSON.stringify(missingCodeSkipped));
+        }
+        logCallback("Error: No valid items (with code and qty > 0) to indent.");
+        return { success: false, reason: 'no_valid_items' };
+    }
+
     logCallback("Launching browser...");
     const browser = await chromium.launch({ headless });
     options.browser = browser;
@@ -686,10 +710,24 @@ async function runPhisIndent(items, options = {}) {
 
         for (let i = 0; i < items.length; i++) {
             const item = items[i];
-            const { item_code, requested_qty, item_name } = item;
+            const rawCode = item?.item_code;
+            const item_code = typeof rawCode === 'string' ? rawCode.trim() : rawCode;
+            const { requested_qty, item_name } = item;
 
-            if (!item_code || requested_qty === undefined || requested_qty === null || requested_qty === 0) {
+            if (requested_qty === undefined || requested_qty === null || Number(requested_qty) <= 0) {
                 logCallback(`Skipping invalid item at index ${i} (Code: ${item_code}, Qty: ${requested_qty})`);
+                continue;
+            }
+
+            if (!item_code) {
+                const missingName = item_name || `Item #${i + 1}`;
+                logCallback(`Skipping item ${i + 1}/${items.length}: ${missingName} (Qty ${requested_qty}) - No item code configured`);
+                skippedItems.push({
+                    item_code: null,
+                    item_name,
+                    requested_qty,
+                    reason: `No item code configured (Qty: ${requested_qty})`
+                });
                 continue;
             }
 
@@ -979,6 +1017,7 @@ async function runPhisIndent(items, options = {}) {
             // But we can log it here to be safe if indents.js doesn't catch it quickly
         } else {
             logCallback(`Error during PhIS Indent: ${error.message}`);
+            options.runLogger?.log(`[STACK] ${error.stack || error.message}`);
             console.error(error);
         }
     } finally {

@@ -1360,7 +1360,7 @@ const CartDesktopView = ({
                                 PhIS Automation Bridge · Live Terminal
                             </div>
                             <div style={{ fontSize: '11.5px', color: '#64748b' }}>
-                                Submitting indent items to Hospital Segamat PhIS automatically. Do not close this dialog.
+                                Automating PHIS indent creation process. Do not close this dialog.
                             </div>
                         </div>
                     </div>
@@ -1382,7 +1382,7 @@ const CartDesktopView = ({
                                 boxShadow: '0 2px 8px rgba(239, 68, 68, 0.3)'
                             }}
                         >
-                            ABORT PHIS PROCESS
+                            ABORT
                         </Button>
                     ) : (
                         <Button
@@ -1605,7 +1605,9 @@ const CartDesktopView = ({
                                 {skippedItems.map((item, idx) => (
                                     <div key={idx} style={{ padding: '6px 10px', background: '#ffffff', borderRadius: 6, border: '1px solid #fecaca' }}>
                                         <div style={{ fontWeight: 700, fontSize: '12.5px', color: '#1e293b' }}>
-                                            {item.item_code} {item.item_name && `(${item.item_name})`}
+                                            {item.item_code
+                                                ? `${item.item_code}${item.item_name ? ` (${item.item_name})` : ''}`
+                                                : (item.item_name || 'Unnamed Item')}
                                         </div>
                                         <div style={{ fontSize: '11.5px', color: '#dc2626' }}>
                                             {item.reason}

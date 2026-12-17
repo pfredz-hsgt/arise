@@ -109,7 +109,7 @@ const AdminMenuDesktopView = ({
                                 textTransform: 'uppercase',
                                 letterSpacing: '0.5px'
                             }}>
-                                Issuer Access
+                                ADMIN ONLY
                             </span>
                         </div>
                         <p style={{ margin: 0, fontSize: '13px', color: '#64748b', marginTop: 2 }}>
@@ -158,7 +158,7 @@ const AdminMenuDesktopView = ({
                     className="arise-admin-tabs"
                     items={[
                         {
-                            key: '1',
+                            key: '2',
                             label: (
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: '13px' }}>
                                     <Users size={16} /> User Management
@@ -167,7 +167,7 @@ const AdminMenuDesktopView = ({
                             children: <UserManagement />
                         },
                         {
-                            key: '2',
+                            key: '1',
                             label: (
                                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 600, fontSize: '13px' }}>
                                     <Database size={16} /> Inventory Catalog
@@ -738,7 +738,7 @@ const UserManagement = () => {
                     </Row>
 
                     <Collapse ghost style={{ marginBottom: 20 }}>
-                        <Collapse.Panel header={<span style={{ fontWeight: 600, color: '#64748b', fontSize: '12.5px' }}>Optional: Hospital PHIS Credentials</span>} key="1">
+                        <Collapse.Panel header={<span style={{ fontWeight: 600, color: '#64748b', fontSize: '12.5px' }}>Optional: PHIS Credentials</span>} key="1">
                             <Form.Item name="phis_username" label="PHIS Username" style={{ marginBottom: 12 }}>
                                 <Input autoComplete="off" placeholder="PHIS Login ID" />
                             </Form.Item>
@@ -841,7 +841,7 @@ const UserManagement = () => {
                     </Form.Item>
 
                     <Collapse ghost style={{ marginBottom: 20 }}>
-                        <Collapse.Panel header={<span style={{ fontWeight: 600, color: '#64748b', fontSize: '12.5px' }}>Optional: Hospital PHIS Credentials</span>} key="1">
+                        <Collapse.Panel header={<span style={{ fontWeight: 600, color: '#64748b', fontSize: '12.5px' }}>Optional: PHIS Credentials</span>} key="1">
                             <Form.Item name="phis_username" label="PHIS Username" style={{ marginBottom: 12 }}>
                                 <Input autoComplete="off" placeholder="PHIS Login ID" />
                             </Form.Item>

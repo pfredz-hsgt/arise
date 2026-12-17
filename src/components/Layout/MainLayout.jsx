@@ -890,7 +890,7 @@ const MainLayout = () => {
                             <span>PHIS Credentials (Optional)</span>
                         </div>
                         <div style={{ fontSize: '11px', color: '#64748b', marginBottom: 12 }}>
-                            Optional credentials used for seamless automated inventory sync with hospital PHIS.
+                            used for testing purposes only (in-development).
                         </div>
                         <Form.Item name="phis_username" label={<span style={{ fontWeight: 500, fontSize: '12.5px' }}>PHIS Username</span>} style={{ marginBottom: 12 }}>
                             <Input autoComplete="off" placeholder="PHIS login id" size="large" style={{ borderRadius: 8 }} />

@@ -2,6 +2,7 @@ import express from 'express';
 import pool from '../db.js';
 import { authenticateToken } from './auth.js';
 import { runPhisIndent } from '../utils/phis_indent.js';
+import { createPhisRunLogger } from '../utils/phis_run_logger.js';
 import { decrypt } from '../utils/crypto.js';
 
 const router = express.Router();
@@ -361,8 +362,18 @@ router.post('/phis-indent', authenticateToken, async (req, res) => {
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Transfer-Encoding', 'chunked');
 
+    const runLogger = createPhisRunLogger({
+        sessionId,
+        userId: req.user?.id,
+        userRole: req.user?.role,
+        itemCount: Array.isArray(items) ? items.length : 0
+    });
+
     const logCallback = (msg) => {
-        res.write(msg + '\n');
+        runLogger.log(msg);
+        if (!res.writableEnded && !res.destroyed) {
+            res.write(msg + '\n');
+        }
     };
 
     const options = {
@@ -370,6 +381,7 @@ router.post('/phis-indent', authenticateToken, async (req, res) => {
         username,
         password,
         logCallback,
+        runLogger,
         isAborted: false
     };
 
@@ -384,6 +396,7 @@ router.post('/phis-indent', authenticateToken, async (req, res) => {
         if (!options.isAborted && !res.writableEnded) {
             options.isAborted = true;
             console.log("Client disconnected. Aborting PhIS indent...");
+            runLogger.log('[ABORT] Client disconnected. Aborting PhIS indent...');
             if (options.browser) {
                 options.browser.close().catch(() => { });
             }
@@ -393,18 +406,22 @@ router.post('/phis-indent', authenticateToken, async (req, res) => {
     req.on('aborted', abortProcess);
     res.on('close', abortProcess);
 
+    let runFailed = false;
     try {
         await runPhisIndent(items, options);
     } catch (err) {
         if (options.isAborted || err.message.includes('browser has disconnected') || err.message.includes('Target page, context or browser has been closed')) {
-            // Already aborted
+            runLogger.log(`[ABORT] ${err.message}`);
         } else {
+            runFailed = true;
+            runLogger.log(`[ERROR] ${err.stack || err.message}`);
             logCallback(`ERROR: ${err.message}`);
         }
     } finally {
         if (sessionId) {
             activePhisProcesses.delete(sessionId);
         }
+        runLogger.close({ aborted: options.isAborted, error: runFailed });
         if (!res.writableEnded) {
             res.end();
         }
@@ -419,6 +436,7 @@ router.post('/abort-phis-indent', authenticateToken, async (req, res) => {
     const processOptions = activePhisProcesses.get(sessionId);
     if (processOptions) {
         processOptions.isAborted = true;
+        processOptions.runLogger?.log('[ABORT] PhIS Indent process forcefully aborted via /abort-phis-indent.');
         if (processOptions.browser) {
             processOptions.browser.close().catch(() => { });
         }

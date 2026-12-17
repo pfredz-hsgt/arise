@@ -941,7 +941,13 @@ const CartMobileView = ({
                             </div>
                             {skippedItems.map((item, i) => (
                                 <div key={i} style={{ fontSize: 11, marginBottom: 4 }}>
-                                    <strong>{item.item_code}</strong> {item.item_name && `(${item.item_name})`}
+                                    {item.item_code ? (
+                                        <>
+                                            <strong>{item.item_code}</strong> {item.item_name && `(${item.item_name})`}
+                                        </>
+                                    ) : (
+                                        <strong>{item.item_name || 'Unnamed Item'}</strong>
+                                    )}
                                     <div style={{ color: '#dc2626' }}>{item.reason}</div>
                                 </div>
                             ))}

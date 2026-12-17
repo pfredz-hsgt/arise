@@ -229,13 +229,23 @@ export const useCartPage = () => {
 
         try {
             const items = session.indent_items.map(item => ({
-                item_code: item.inventory_items?.item_code,
+                item_code: typeof item.inventory_items?.item_code === 'string'
+                    ? item.inventory_items.item_code.trim()
+                    : item.inventory_items?.item_code,
                 item_name: item.inventory_items?.name,
                 requested_qty: item.requested_qty * (item.inventory_items?.convert_sku || 1)
-            })).filter(i => i.item_code && i.requested_qty > 0);
+            })).filter(i => i.requested_qty > 0);
 
-            if (items.length === 0) {
-                setTerminalLogs(prev => [...prev, 'Error: No valid items (with code and qty > 0) to indent.']);
+            const validItems = items.filter(i => Boolean(i.item_code));
+            if (validItems.length === 0) {
+                const missingCodeLogs = items
+                    .filter(i => !i.item_code)
+                    .map(i => `Skipped (no item code configured): ${i.item_name || 'Unnamed Item'} (Qty: ${i.requested_qty})`);
+                setTerminalLogs(prev => [
+                    ...prev,
+                    ...missingCodeLogs,
+                    'Error: No valid items (with code and qty > 0) to indent.'
+                ]);
                 return;
             }
 

@@ -205,7 +205,21 @@ const InventoryDesktopView = ({
                                 {record.pku}
                             </span>
                         )}
+                        {record.item_code && (
+                            <span style={{
+                                fontSize: '10.5px',
+                                fontWeight: 600,
+                                padding: '1px 6px',
+                                borderRadius: 4,
+                                background: '#f2fbfdff',
+                                color: '#2784dbff',
+                                border: '1px solid #cfe1fbff'
+                            }}>
+                                {record.item_code}
+                            </span>
+                        )}
                     </div>
+
                 </div>
             )
         },
@@ -451,7 +465,7 @@ const InventoryDesktopView = ({
                     alignItems: 'center',
                     justifyContent: 'space-between'
                 }}>
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>Registered Items</span>
+                    <span style={{ fontSize: '12px', fontWeight: 600, color: '#64748b' }}>Total Items</span>
                     <strong style={{ fontSize: '18px', color: '#0f172a' }}>{metrics.total}</strong>
                 </div>
 
@@ -495,23 +509,6 @@ const InventoryDesktopView = ({
                 </div>
             </div>
 
-            {/* Quick-Edit Banner */}
-            <div style={{
-                background: '#eff6ff',
-                borderRadius: 8,
-                border: '1px solid #bfdbfe',
-                padding: '8px 14px',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                fontSize: '12px',
-                color: '#1e40af'
-            }}>
-                <Zap size={14} color="#2563eb" strokeWidth={2.4} />
-                <span>
-                    <strong>Quick-Edit Enabled:</strong> You can edit <em>Main Unit</em>, <em>Shelf</em>, <em>Purchase Type</em>, <em>STD/KT</em>, <em>Source</em>, and <em>Item Type</em> directly using the dropdown chips inside the table cells.
-                </span>
-            </div>
 
             {/* Filter & Action Toolbar */}
             <div style={{
@@ -618,26 +615,33 @@ const InventoryDesktopView = ({
             {/* Full Edit / Create Drug Modal */}
             <Modal
                 title={
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingBottom: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <div style={{
-                            width: 36,
-                            height: 36,
-                            borderRadius: 10,
+                            width: 32,
+                            height: 32,
+                            borderRadius: 8,
                             background: '#eff6ff',
                             border: '1px solid #bfdbfe',
                             display: 'flex',
                             alignItems: 'center',
                             justifyContent: 'center',
-                            color: '#0284c7'
+                            color: '#0284c7',
+                            flexShrink: 0
                         }}>
-                            <Package size={18} />
+                            <Package size={16} />
                         </div>
                         <div>
-                            <div style={{ fontSize: '15px', fontWeight: 700, color: '#0f172a', fontFamily: "'Plus Jakarta Sans', sans-serif" }}>
+                            <div style={{
+                                fontSize: '14.5px',
+                                fontWeight: 700,
+                                color: '#0f172a',
+                                lineHeight: 1.25,
+                                fontFamily: "'Plus Jakarta Sans', sans-serif"
+                            }}>
                                 {editingDrug ? 'Edit Inventory Specification' : 'Register New Inventory Item'}
                             </div>
-                            <div style={{ fontSize: '12px', color: '#64748b' }}>
-                                Manage item details, location coordinates, and stock limits.
+                            <div style={{ fontSize: '11.5px', color: '#64748b', fontWeight: 400, lineHeight: 1.3 }}>
+                                Manage item details, shelf location, and stock limits.
                             </div>
                         </div>
                     </div>
@@ -646,148 +650,224 @@ const InventoryDesktopView = ({
                 onCancel={() => setModalVisible(false)}
                 onOk={() => form.submit()}
                 okText={editingDrug ? 'Save Changes' : 'Create Drug'}
-                width={680}
-                destroyOnClose
+                width={660}
+                centered
+                destroyOnHidden
+                okButtonProps={{
+                    style: {
+                        borderRadius: 7,
+                        fontWeight: 600,
+                        height: 34,
+                        padding: '0 16px',
+                        background: 'linear-gradient(135deg, #0284c7 0%, #0369a1 100%)',
+                        border: 'none',
+                        boxShadow: '0 2px 6px rgba(2, 132, 199, 0.22)'
+                    }
+                }}
+                cancelButtonProps={{
+                    style: { borderRadius: 7, height: 34 }
+                }}
+                styles={{
+                    container: {
+                        padding: '18px 22px',
+                        borderRadius: 12
+                    },
+                    header: {
+                        marginBottom: 12,
+                        paddingBottom: 10,
+                        borderBottom: '1px solid #f1f5f9'
+                    },
+                    body: {
+                        padding: 0
+                    },
+                    footer: {
+                        marginTop: 14,
+                        paddingTop: 12,
+                        borderTop: '1px solid #f1f5f9'
+                    },
+                    close: {
+                        top: 18,
+                        insetInlineEnd: 18
+                    }
+                }}
             >
                 <Form
                     form={form}
                     layout="vertical"
+                    size="middle"
                     onFinish={handleSubmit}
-                    style={{ marginTop: 14 }}
+                    className="arise-inventory-modal-form"
                 >
-                    <Form.Item
-                        name="name"
-                        label={<span style={{ fontWeight: 600 }}>Drug Full Name</span>}
-                        rules={[{ required: true, message: 'Please enter drug name' }]}
-                    >
-                        <Input placeholder="e.g., Paracetamol 500mg Tablet" size="large" style={{ borderRadius: 8 }} />
-                    </Form.Item>
-
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
-                        gap: 12,
-                        marginBottom: 12
-                    }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                         <Form.Item
-                            name="main_unit"
-                            label={<span style={{ fontWeight: 600 }}>Main Unit</span>}
-                            rules={[{ required: true, message: 'Select unit' }]}
+                            name="name"
+                            label="Drug Full Name"
+                            rules={[{ required: true, message: 'Please enter drug name' }]}
                         >
-                            <Select placeholder="Select unit" size="large">
-                                {mainUnits.map(u => (
-                                    <Option key={u.name} value={u.name}>
-                                        <Tag color={u.color}>{u.name}</Tag>
-                                    </Option>
-                                ))}
-                            </Select>
+                            <Input placeholder="e.g., Paracetamol 500mg Tablet" />
                         </Form.Item>
 
-                        <Form.Item name="item_code" label={<span style={{ fontWeight: 600 }}>Item Code</span>}>
-                            <Input placeholder="e.g., ITEM001" size="large" style={{ borderRadius: 8 }} />
-                        </Form.Item>
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: '120px 1fr 1fr 94px',
+                            gap: 10,
+                            alignItems: 'start'
+                        }}>
+                            <Form.Item
+                                name="main_unit"
+                                label="Main Unit"
+                                rules={[{ required: true, message: 'Select unit' }]}
+                            >
+                                <Select placeholder="Unit" popupMatchSelectWidth={false}>
+                                    {mainUnits.map(u => (
+                                        <Option key={u.name} value={u.name}>
+                                            <Tag
+                                                color={u.color || getUnitColor(u.name)}
+                                                style={{
+                                                    margin: 0,
+                                                    lineHeight: '18px',
+                                                    padding: '0 6px',
+                                                    fontWeight: 600,
+                                                    fontSize: '11px',
+                                                    borderRadius: 4
+                                                }}
+                                            >
+                                                {u.name}
+                                            </Tag>
+                                        </Option>
+                                    ))}
+                                </Select>
+                            </Form.Item>
 
-                        <Form.Item name="pku" label={<span style={{ fontWeight: 600 }}>PKU</span>}>
-                            <Input placeholder="e.g., PKU001" size="large" style={{ borderRadius: 8 }} />
-                        </Form.Item>
+                            <Form.Item name="item_code" label="Item Code">
+                                <Input placeholder="e.g., ITEM001" />
+                            </Form.Item>
 
-                        <Form.Item name="convert_sku" label={<span style={{ fontWeight: 600 }}>Convert SKU</span>} initialValue={1}>
-                            <InputNumber placeholder="1" style={{ width: '100%', borderRadius: 8 }} size="large" min={1} inputMode="numeric" />
-                        </Form.Item>
-                    </div>
+                            <Form.Item name="pku" label="PKU">
+                                <Input placeholder="e.g., PKU001" />
+                            </Form.Item>
 
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1fr 1fr',
-                        gap: 12,
-                        marginBottom: 12
-                    }}>
-                        <Form.Item name="puchase_type" label={<span style={{ fontWeight: 600 }}>Purchase Type</span>}>
-                            <Select placeholder="Select purchase type" size="large">
-                                {purchaseTypes.map(p => (
-                                    <Option key={p.name} value={p.name}>{p.name}</Option>
-                                ))}
-                            </Select>
-                        </Form.Item>
-
-                        <Form.Item name="std_kt" label={<span style={{ fontWeight: 600 }}>STD / KT</span>}>
-                            <Select placeholder="Select STD or KT" size="large">
-                                {stdKts.map(s => (
-                                    <Option key={s.name} value={s.name}>{s.name}</Option>
-                                ))}
-                            </Select>
-                        </Form.Item>
-                    </div>
-
-                    {/* Shelf Coordinates & Stock Box */}
-                    <div style={{
-                        background: '#f8fafc',
-                        border: '1px solid #e2e8f0',
-                        borderRadius: 10,
-                        padding: '14px 16px',
-                        marginBottom: 14
-                    }}>
-                        <div style={{ fontSize: '12px', fontWeight: 700, color: '#475569', textTransform: 'uppercase', marginBottom: 10 }}>
-                            Shelf Coordinates &amp; Stock Thresholds
+                            <Form.Item name="convert_sku" label="Convert SKU" initialValue={1}>
+                                <InputNumber placeholder="1" style={{ width: '100%' }} min={1} inputMode="numeric" />
+                            </Form.Item>
                         </div>
 
                         <div style={{
                             display: 'grid',
-                            gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))',
-                            gap: 10
+                            gridTemplateColumns: '105px 95px 1fr 1fr',
+                            gap: 10,
+                            alignItems: 'start'
                         }}>
-                            <Form.Item name="row" label="Row / Rak" style={{ marginBottom: 0 }}>
-                                <Input placeholder="e.g., A" style={{ borderRadius: 6 }} />
+                            <Form.Item name="puchase_type" label="Purchase Type">
+                                <Select placeholder="Select" popupMatchSelectWidth={false}>
+                                    {purchaseTypes.map(p => (
+                                        <Option key={p.name} value={p.name}>{p.name}</Option>
+                                    ))}
+                                </Select>
                             </Form.Item>
 
-                            <Form.Item name="tingkat" label="Tingkat" style={{ marginBottom: 0 }}>
-                                <InputNumber placeholder="1" style={{ width: '100%', borderRadius: 6 }} min={0} inputMode="numeric" />
+                            <Form.Item name="std_kt" label="STD / KT">
+                                <Select placeholder="Select" popupMatchSelectWidth={false}>
+                                    {stdKts.map(s => (
+                                        <Option key={s.name} value={s.name}>{s.name}</Option>
+                                    ))}
+                                </Select>
                             </Form.Item>
 
-                            <Form.Item name="petak" label="Petak" style={{ marginBottom: 0 }}>
-                                <Input placeholder="e.g., 2" style={{ borderRadius: 6 }} />
+                            <Form.Item name="indent_source" label="Indent Source">
+                                <Select placeholder="Select source" popupMatchSelectWidth={false}>
+                                    {indentSources.map(s => (
+                                        <Option key={s.name} value={s.name}>{s.name}</Option>
+                                    ))}
+                                </Select>
                             </Form.Item>
 
-                            <Form.Item name="max_qty" label="Max Qty" style={{ marginBottom: 0 }}>
-                                <InputNumber placeholder="100" style={{ width: '100%', borderRadius: 6 }} min={0} inputMode="numeric" />
+                            <Form.Item name="type" label="Item Type">
+                                <Select placeholder="Select type" popupMatchSelectWidth={false}>
+                                    {itemTypes.map(t => (
+                                        <Option key={t.name} value={t.name}>{t.name}</Option>
+                                    ))}
+                                </Select>
+                            </Form.Item>
+                        </div>
+
+                        {/* Shelf Coordinates & Stock Thresholds */}
+                        <div style={{
+                            background: '#f8fafc',
+                            border: '1px solid #e2e8f0',
+                            borderRadius: 8,
+                            padding: '10px 12px',
+                            display: 'grid',
+                            gridTemplateColumns: '3fr 1px 2fr',
+                            gap: 12,
+                            alignItems: 'start'
+                        }}>
+                            <div>
+                                <div style={{
+                                    fontSize: '10.5px',
+                                    fontWeight: 700,
+                                    color: '#64748b',
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.04em',
+                                    marginBottom: 6
+                                }}>
+                                    Shelf Coordinates
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                                    <Form.Item name="row" label="Row / Rak">
+                                        <Input placeholder="e.g., A" />
+                                    </Form.Item>
+                                    <Form.Item name="tingkat" label="Tingkat">
+                                        <InputNumber placeholder="1" style={{ width: '100%' }} min={0} inputMode="numeric" />
+                                    </Form.Item>
+                                    <Form.Item name="petak" label="Petak">
+                                        <Input placeholder="e.g., 2" />
+                                    </Form.Item>
+                                </div>
+                            </div>
+
+                            <div style={{ width: 1, background: '#e2e8f0', alignSelf: 'stretch', margin: '2px 0' }} />
+
+                            <div>
+                                <div style={{
+                                    fontSize: '10.5px',
+                                    fontWeight: 700,
+                                    color: '#64748b',
+                                    textTransform: 'uppercase',
+                                    letterSpacing: '0.04em',
+                                    marginBottom: 6
+                                }}>
+                                    Stock Thresholds
+                                </div>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+                                    <Form.Item name="max_qty" label="Max Qty">
+                                        <InputNumber placeholder="100" style={{ width: '100%' }} min={0} inputMode="numeric" />
+                                    </Form.Item>
+                                    <Form.Item name="balance" label="Balance">
+                                        <InputNumber placeholder="0" style={{ width: '100%' }} min={0} inputMode="numeric" />
+                                    </Form.Item>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style={{
+                            display: 'grid',
+                            gridTemplateColumns: '1.35fr 1fr',
+                            gap: 10,
+                            alignItems: 'start'
+                        }}>
+                            <Form.Item name="remarks" label="Remarks">
+                                <TextArea
+                                    autoSize={{ minRows: 1, maxRows: 3 }}
+                                    placeholder="Storage or dispensing notes..."
+                                />
                             </Form.Item>
 
-                            <Form.Item name="balance" label="Balance" style={{ marginBottom: 0 }}>
-                                <InputNumber placeholder="0" style={{ width: '100%', borderRadius: 6 }} min={0} inputMode="numeric" />
+                            <Form.Item name="image_url" label="Image URL (Optional)">
+                                <Input placeholder="https://..." />
                             </Form.Item>
                         </div>
                     </div>
-
-                    <div style={{
-                        display: 'grid',
-                        gridTemplateColumns: '1fr 1fr',
-                        gap: 12,
-                        marginBottom: 12
-                    }}>
-                        <Form.Item name="indent_source" label={<span style={{ fontWeight: 600 }}>Indent Source</span>}>
-                            <Select placeholder="Select indent source" size="large">
-                                {indentSources.map(s => (
-                                    <Option key={s.name} value={s.name}>{s.name}</Option>
-                                ))}
-                            </Select>
-                        </Form.Item>
-
-                        <Form.Item name="type" label={<span style={{ fontWeight: 600 }}>Item Type</span>}>
-                            <Select placeholder="Select type" size="large">
-                                {itemTypes.map(t => (
-                                    <Option key={t.name} value={t.name}>{t.name}</Option>
-                                ))}
-                            </Select>
-                        </Form.Item>
-                    </div>
-
-                    <Form.Item name="remarks" label={<span style={{ fontWeight: 600 }}>Remarks &amp; Special Handling</span>}>
-                        <TextArea rows={2} placeholder="Any storage or dispensing instructions..." style={{ borderRadius: 8 }} />
-                    </Form.Item>
-
-                    <Form.Item name="image_url" label={<span style={{ fontWeight: 600 }}>Medication Image URL (Optional)</span>} style={{ marginBottom: 0 }}>
-                        <Input placeholder="https://..." style={{ borderRadius: 8 }} />
-                    </Form.Item>
                 </Form>
             </Modal>
 
@@ -798,6 +878,28 @@ const InventoryDesktopView = ({
                 }
                 .arise-inventory-table-row:hover td {
                     background-color: #f8fafc !important;
+                }
+                .arise-inventory-modal-form .ant-form-item {
+                    margin-bottom: 0 !important;
+                }
+                .arise-inventory-modal-form .ant-form-item-label {
+                    padding: 0 0 3px !important;
+                }
+                .arise-inventory-modal-form .ant-form-item-label > label {
+                    font-size: 11.5px !important;
+                    font-weight: 600 !important;
+                    color: #475569 !important;
+                    height: auto !important;
+                    line-height: 1.35 !important;
+                }
+                .arise-inventory-modal-form .ant-form-item-explain-error {
+                    font-size: 11px !important;
+                    margin-top: 2px !important;
+                }
+                .arise-inventory-modal-form .ant-input,
+                .arise-inventory-modal-form .ant-input-number,
+                .arise-inventory-modal-form .ant-select {
+                    border-radius: 7px !important;
                 }
             `}</style>
         </div>
